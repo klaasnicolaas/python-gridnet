@@ -1,0 +1,20 @@
+{
+  "status": "ok",
+  "L1": {
+    "power": {
+      "value": 327,
+      "unit": "W",
+      "time": 1700000001
+    },
+    "current": {
+      "value": 2000,
+      "unit": "mA",
+      "time": 1700000001
+    },
+    "voltage": {
+      "value": 231,
+      "unit": "V",
+      "time": 1700000001
+    }
+  }
+}

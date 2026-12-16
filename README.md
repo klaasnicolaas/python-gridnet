@@ -53,6 +53,7 @@ Install the CLI extra to use the `gridnet` command. The library alone does not r
 python -m pip install "gridnet[cli]"
 gridnet --help
 gridnet --version
+gridnet discover
 gridnet --host 192.0.2.1 info
 gridnet --host 192.0.2.1 validate
 gridnet --host 192.0.2.1 meter
@@ -61,7 +62,30 @@ gridnet --host 192.0.2.1 phases
 gridnet --host 192.0.2.1 --timeout 5 --json validate
 ```
 
-Replace the example address with the bridge's hostname or IP address, without a URL scheme or port. Put global options before the command. The timeout defaults to 10 seconds per request. From a source checkout, use `uv run --extra cli gridnet --help`.
+Replace the example address with the bridge's hostname or IP address, without a URL scheme or port. Put global options before the command. The timeout defaults to 10 seconds per request or for the entire discovery run. From a source checkout, use `uv run --extra cli gridnet --help`.
+
+### Find a SmartBridge
+
+Run `gridnet discover` on the same LAN as your bridge. Choose an address from the results and run `gridnet --host ADDRESS validate` to check measurement access. Discovery never selects a device or changes its settings. Commands with an explicit host do not browse.
+
+```bash
+gridnet --timeout 6 --json discover
+gridnet discover --interface 192.168.1.25
+```
+
+For `--interface`, supply the local IPv4 address of your computer's network adapter. By default, discovery uses directly connected private IPv4 networks. It browses `_http._tcp.local.` for names beginning with `smartbridge` (case-insensitive), resolves up to 16 matching names and reads `/info` at up to 16 distinct local addresses on port 80. Identity reads do not follow redirects. Discovery sends no credentials.
+
+```json
+{"devices":[{"host":"192.168.1.20","model":"SBWF4612","firmware":"3.5.1","status":"verified"}]}
+```
+
+- `verified` means the address returned a recognizable NET2GRID identity. This does not authenticate the device or guarantee meter access. If several addresses report the same ID, they are marked `ambiguous`. Confirm the target before making changes.
+- Other candidates may be `authentication_required` (401), `unreachable`, `unavailable`, `incompatible` or `rejected`. Their model and firmware are `null`.
+- An empty result (`{"devices":[]}`) is a successful search. If multicast is blocked, the device uses another naming pattern, or you are on a different network, check the router's lease list and use `--host`. Manual access still requires a network path.
+
+Python callers with `gridnet[cli]` installed can use `from gridnet.discovery import discover` and `await discover(timeout=10)`. Each call returns fresh candidates. For a known device, compare its saved `n2g_id` privately with a unique verified result after an address change. The CLI omits IDs. Discovery was tested on macOS with an SBWF4612 running 3.5.1 in client mode. Access point mode, real network changes, Linux and Windows remain unverified.
+
+### Read a selected bridge
 
 | Command | Reads | Output |
 | --- | --- | --- |

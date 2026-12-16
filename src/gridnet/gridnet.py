@@ -121,7 +121,7 @@ class GridNet:
                     json=data,
                     headers=headers,
                     raise_for_status=False,
-                    allow_redirects=not wlan,
+                    allow_redirects=not wlan and uri != "info",
                 ) as response,
             ):
                 _check_status(response.status)

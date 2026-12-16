@@ -1,6 +1,6 @@
 # SmartBridge LAN capabilities
 
-For [#1440](https://github.com/klaasnicolaas/python-gridnet/issues/1440), keep the two existing reads mandatory for validation and add two optional reads in [#1444](https://github.com/klaasnicolaas/python-gridnet/issues/1444). Start with meter status to diagnose missing data, then add phase measurements. Read each independently on demand. Leave history for a separate change once the time windows and missing samples are understood.
+Validation uses device identity and current measurements. The [optional meter and phase methods](../README.md#optional-meter-and-phase-data) read meter status and phase measurements independently on demand. History remains deferred.
 
 Sources checked 2026-12-16: [NET2GRID LAN guide](https://docs.net2grid.com/integration-guide/lan-api) and Gen2 User LAN API OpenAPI 0.0.3 (linked per operation below). The guide describes protected meter calls. The client in this phase sends no token and only supports meters accessible that way.
 
@@ -12,8 +12,8 @@ All four GET requests returned HTTP 200 JSON without credentials on one SBWF4612
 | --- | --- | --- | --- |
 | [/info][info] | Required for identity | `id`, `mf`, `model`, `fw`, integer `hw` and `batch`. No timestamp. | [Identity][sample-info] |
 | [/meter/now][meter-now] | Required for measurement access | `status: ok`, `elec.power.now` (W), `elec.import.now` and `elec.export.now` (Wh). Export was zero. | [Readings][sample-meter-now] |
-| [/meter/info][meter-info] | Optional, first priority | `elec.status`, `elec.meter_serial` and top-level `time`. No `gas` despite the schema marking it required. | [Meter status][sample-meter-info] |
-| [/meter/elec/phase][meter-elec-phase] | Optional, second priority | `status: ok` and only `L1`, with `power` (W), `current` (mA) and `voltage` (V). No total. | [Phase][sample-meter-elec-phase] |
+| [/meter/info][meter-info] | Optional via `meter_info()` | `elec.status`, `elec.meter_serial` and top-level `time`. No `gas` despite the schema marking it required. | [Meter status][sample-meter-info] |
+| [/meter/elec/phase][meter-elec-phase] | Optional via `phases()` | `status: ok` and only `L1`, with `power` (W), `current` (mA) and `voltage` (V). No total. | [Phase][sample-meter-elec-phase] |
 
 Each live electrical reading has its own integer `value`, string `unit` and integer `time` consistent with Unix seconds. Keep the reported unit and timestamp. The phase and aggregate samples were a second apart. Allow missing phases and individual quantities. A missing reading is unknown, while zero and signed power are valid.
 

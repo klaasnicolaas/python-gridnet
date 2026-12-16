@@ -98,6 +98,27 @@ tariff together.
 - Energy Consumption (kWh)
 - Energy Production (kWh)
 
+The existing `smartbridge()` method converts both energy totals from Wh to kWh and rounds to one decimal place.
+
+### Optional meter and phase data
+
+Call these methods independently on an open client. Each makes one GET request. Neither is required by `validate()`. A bridge that lacks one of these routes may still provide the standard readings.
+
+```py
+info = await client.meter_info()
+if info.electricity is not None:
+    print(info.electricity.status, info.time)
+
+for name, phase in (await client.phases()).items():
+    if phase.power is not None:
+        print(name, phase.power.value, phase.power.unit, phase.power.time)
+```
+
+- `meter_info()` calls `/meter/info` and returns a `MeterInfo`. Its `time` is the device-reported status timestamp in Unix seconds. Each of `electricity` and `gas` is a `MeterStatus` with a status string and optional `meter_serial`, or `None` if absent.
+- `phases()` calls `/meter/elec/phase` and returns a dictionary of reported phase names (`L1`, `L2`, `L3`) to `Phase` objects. Each `power`, `current` and `voltage` is a `Measurement` or `None`. Each sample retains its own Unix timestamp in seconds, integer value and unit without scaling or rounding. Zero and negative power are preserved.
+
+On one SBWF4612 running 3.5.1 we observed electricity status and L1 readings in W, mA and V. Gas and multiple phases have only been tested with simulated responses. See the [LAN capability matrix](docs/lan-api.md) for hardware evidence and limitations.
+
 ## Contributing
 
 This is an active open-source project. We are always open to people who want to

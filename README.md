@@ -82,16 +82,9 @@ A device can return its identity while refusing access to measurements. If any c
 
 HTTP 403 alone does not establish that LAN authentication is enabled. For a timeout, check network reachability. If readings are temporarily unavailable, check the meter connection and try again later.
 
-### Upgrading from 5.x
-
-- Upgrade Python 3.11 or 3.12 environments to Python 3.13 or later before installing GridNet 6.
-- Existing `device()` and `smartbridge()` calls and result fields remain available. A missing batch becomes an empty string. Energy totals retain one-decimal kWh rounding.
-- Identity fields and integer readings are now checked. Missing current values in electrical data raise `GridNetUnavailableError`. Invalid response structures raise `GridNetInvalidResponseError`.
-- If you caught `GridNetConnectionError` for every HTTP failure, switch to `GridNetError` or handle specific exceptions as shown above. The request timeout now includes reading the response body.
-
 ### Handling errors
 
-All exceptions below inherit from `GridNetError` and are available from `gridnet`.
+Catch `GridNetError` to handle all client failures, or catch the specific exceptions below. All are available from `gridnet`.
 
 | Exception | When to handle it |
 | --- | --- |

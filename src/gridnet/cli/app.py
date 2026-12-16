@@ -6,7 +6,8 @@ import math
 import re
 import sys
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from ipaddress import ip_address
 from typing import Annotated
 
@@ -24,6 +25,7 @@ from gridnet import (
     GridNetInvalidResponseError,
     GridNetUnavailableError,
     GridNetUnsupportedEndpointError,
+    SmartBridge,
 )
 from gridnet.gridnet import VERSION
 
@@ -93,10 +95,13 @@ class Settings:
         async with GridNet(self.host, request_timeout=self.timeout) as client:
             return await read(client)
 
-    def display(self, data: dict[str, str | int | float]) -> None:
+    def display(self, data: dict[str, object], table: Table | None = None) -> None:
         """Render only fields explicitly selected by the command."""
         if self.as_json:
             sys.stdout.write(json.dumps(data, allow_nan=False) + "\n")
+            return
+        if table is not None:
+            Console().print(table)
             return
         table = Table(show_header=False, box=None, padding=(0, 1))
         table.add_column(style="bold cyan")
@@ -107,7 +112,10 @@ class Settings:
                 "import_kwh": "Import (kWh)",
                 "export_kwh": "Export (kWh)",
             }.get(key, key.capitalize())
-            table.add_row(label, Text(str(value)))
+            cell = (
+                _time(value) if key == "time" and isinstance(value, int) else str(value)
+            )
+            table.add_row(label, Text(cell if value is not None else "—"))
         Console().print(table)
 
 
@@ -152,11 +160,113 @@ def validate(ctx: typer.Context) -> None:
         {
             "model": result.device.model,
             "firmware": result.device.firmware,
-            "power_w": result.smartbridge.power_flow,
-            "import_kwh": result.smartbridge.energy_consumption_total,
-            "export_kwh": result.smartbridge.energy_production_total,
+            **_totals(result.smartbridge),
         }
     )
+
+
+def _time(timestamp: int | None) -> str:
+    """Format Unix seconds in UTC without guessing missing sample times."""
+    if timestamp is None:
+        return "—"
+    try:
+        return datetime.fromtimestamp(timestamp, UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
+    except (ValueError, OverflowError, OSError):
+        return str(timestamp)
+
+
+def _totals(reading: SmartBridge) -> dict[str, int | float]:
+    return {
+        "power_w": reading.power_flow,
+        "import_kwh": reading.energy_consumption_total,
+        "export_kwh": reading.energy_production_total,
+    }
+
+
+@app.command()
+def info(ctx: typer.Context) -> None:
+    """Show the manufacturer, model, firmware and hardware revision."""
+    settings: Settings = ctx.obj
+    device = asyncio.run(settings.request(GridNet.device))
+    settings.display(
+        {
+            "manufacturer": device.manufacturer,
+            "model": device.model,
+            "firmware": device.firmware,
+            "hardware": device.hardware,
+        }
+    )
+
+
+meter_app = typer.Typer(help="Show current readings or inspect meter status.")
+app.add_typer(meter_app, name="meter")
+
+
+@meter_app.callback(invoke_without_command=True)
+def meter(ctx: typer.Context) -> None:
+    """Read power and energy totals unless a subcommand was selected."""
+    if ctx.invoked_subcommand is not None:
+        return
+    settings: Settings = ctx.obj
+    reading = asyncio.run(settings.request(GridNet.smartbridge))
+    table = Table("Measurement", "Value", "Sample time")
+    table.add_row("Power", f"{reading.power_flow} W", _time(reading.power_time))
+    table.add_row(
+        "Import",
+        f"{reading.energy_consumption_total:.1f} kWh",
+        _time(reading.import_time),
+    )
+    table.add_row(
+        "Export",
+        f"{reading.energy_production_total:.1f} kWh",
+        _time(reading.export_time),
+    )
+    settings.display(
+        {
+            **_totals(reading),
+            "power_time": reading.power_time,
+            "import_time": reading.import_time,
+            "export_time": reading.export_time,
+        },
+        table,
+    )
+
+
+@meter_app.command("info")
+def meter_info(ctx: typer.Context) -> None:
+    """Show electricity and gas meter status without serial numbers."""
+    settings: Settings = ctx.obj
+    status = asyncio.run(settings.request(GridNet.meter_info))
+    settings.display(
+        {
+            "electricity": status.electricity.status if status.electricity else None,
+            "gas": status.gas.status if status.gas else None,
+            "time": status.time,
+        }
+    )
+
+
+@app.command()
+def phases(ctx: typer.Context) -> None:
+    """Show power, current and voltage per reported phase."""
+    settings: Settings = ctx.obj
+    readings = asyncio.run(settings.request(GridNet.phases))
+    table = Table("Phase", "Measurement", "Value", "Sample time")
+    for name, phase in readings.items():
+        for label, sample in (
+            ("Power", phase.power),
+            ("Current", phase.current),
+            ("Voltage", phase.voltage),
+        ):
+            table.add_row(
+                name,
+                label,
+                Text(f"{sample.value} {sample.unit}") if sample else "—",
+                _time(sample.time) if sample else "—",
+            )
+    if not readings:
+        table.caption = "No phase measurements reported."
+    settings.display({name: asdict(phase) for name, phase in readings.items()}, table)
 
 
 def run(args: list[str]) -> int:
@@ -167,7 +277,7 @@ def run(args: list[str]) -> int:
     except typer.TyperException:
         return diagnostic(
             2,
-            "Use gridnet --host HOST [--timeout SECONDS] [--json] validate. "
+            "Use gridnet --host HOST [--timeout SECONDS] [--json] COMMAND. "
             "See gridnet --help.",
             as_json=as_json,
         )

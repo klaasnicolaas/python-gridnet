@@ -53,16 +53,36 @@ Install the CLI extra to use the `gridnet` command. The library alone does not r
 python -m pip install "gridnet[cli]"
 gridnet --help
 gridnet --version
+gridnet --host 192.0.2.1 info
 gridnet --host 192.0.2.1 validate
+gridnet --host 192.0.2.1 meter
+gridnet --host 192.0.2.1 meter info
+gridnet --host 192.0.2.1 phases
 gridnet --host 192.0.2.1 --timeout 5 --json validate
 ```
 
 Replace the example address with the bridge's hostname or IP address, without a URL scheme or port. Put global options before the command. The timeout defaults to 10 seconds per request. From a source checkout, use `uv run --extra cli gridnet --help`.
 
-`validate` reads device identity and current measurements once each. The terminal table omits device IDs and serial numbers. With `--json`, commands never prompt. Success writes one JSON object to stdout, for example:
+| Command | Reads | Output |
+| --- | --- | --- |
+| `info` | `/info` | Manufacturer, model, firmware and hardware revision |
+| `validate` | `/info` and `/meter/now` | Model, firmware, signed power in W and import/export totals in kWh |
+| `meter` | `/meter/now` | Power, import and export with separate sample times |
+| `meter info` | `/meter/info` | Electricity and gas status and the device-reported time |
+| `phases` | `/meter/elec/phase` | Power, current and voltage with the original units and times for each reported phase |
+
+Each route is read once per command. Both formats omit the device ID, batch and meter serial numbers. Tables show UTC times and use `—` for missing data. JSON uses Unix seconds and `null`. A measured zero stays zero. Missing required meter readings return exit code 6.
+
+With `--json`, commands never prompt. Success writes one JSON object to stdout. For example, `validate` returns:
 
 ```json
 {"model":"SBWF4612","firmware":"3.5.1","power_w":330,"import_kwh":1234.6,"export_kwh":0.0}
+```
+
+The `meter` command returns `power_w`, `import_kwh`, `export_kwh` and their respective `power_time`, `import_time` and `export_time` fields. The same three time fields are available on the Python `SmartBridge` object. Totals retain one decimal place. The `phases` object is keyed by phase name, for example:
+
+```json
+{"L1":{"power":{"value":-45,"unit":"W","time":1700000000},"current":{"value":0,"unit":"mA","time":1700000001},"voltage":null}}
 ```
 
 `gridnet --json --version` returns a `version` string. Help is always human-readable. Errors leave stdout empty and write diagnostics to stderr. In JSON mode the error code matches the process exit code:

@@ -55,6 +55,52 @@ No physical unit returned HTTP 401 during this verification. The local HTTP test
 
 The [SBWF4602](https://release-notes.net2grid.com/announcements/sbwf4602-release-notes-v2-30-3) and [SBWF4612](https://release-notes.net2grid.com/announcements/sbwf4612-release-notes-v2-30-3) v2.30.3 notes describe meter-dependent phase data including a total. The schema lists L1–L3. Verify the model and firmware of each additional unit before extending the matrix.
 
+## First setup via the SmartBridge access point
+
+**Decision for [#1475](https://github.com/klaasnicolaas/python-gridnet/issues/1475), 2026-12-17.** Proceed with address selection and read-only checks for [#1477](https://github.com/klaasnicolaas/python-gridnet/issues/1477). The [LAN guide](https://docs.net2grid.com/integration-guide/lan-api) includes the bridge's own access point (AP) as a way to reach the API. It gives no universal AP address or exemption from authentication. A complete join using GridNet depends on the device allowing the protected operation without a token.
+
+### Recognize the setup state
+
+The [onboarding guide](https://docs.net2grid.com/integration-guide/device-and-onboarding) covers **SBWF4602 and SBWF4612**. These are documented behaviors, not observations on a new unit.
+
+| Situation | Expected behavior |
+| --- | --- |
+| First boot without saved credentials | The AP is active and the LED flashes quickly (0.3 s). The bridge waits for credentials. A failed join leaves the AP available. |
+| Boot with saved credentials | The bridge tries the saved network first. If that fails, the same fast blink and AP can appear while it retries every minute. |
+| Connection lost after joining | The bridge attempts to reconnect ten times before falling back to AP mode. |
+| Slow blink (1 s) or steady light | A slow blink indicates a pending Wi-Fi or platform connection. A steady light indicates platform connectivity. Neither proves permission to configure Wi-Fi. |
+
+The [SBWF4612 3.5.1 firmware notes](https://release-notes.net2grid.com/announcements/net2grid-energyai-firmware-release-notes-sbwf4612) also describe an automatic restart after six hours without a connection despite valid saved credentials. For **SBWF3102 1.6.16**, the available fixtures establish neither LED behavior nor AP support.
+
+Ask whether this is first setup or recovery. A fast blink cannot distinguish the two. Recheck identity and mode before submitting credentials because the bridge may have rejoined its saved network. If already in client mode, stop setup and offer the existing [Wi-Fi workflow](../README.md#wi-fi).
+
+### Locate the bridge without guessing its address
+
+1. Have the user join the AP using the model's instructions. Leave IPv4 configuration automatic. Check whether the selected Wi-Fi interface receives a DHCP lease and subnet. Its assigned address belongs to the computer. A lease, subnet and gateway on this AP remain unverified.
+2. If present, consider the on-link router from that interface's lease as a candidate. [DHCP router and server identifier options](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.5) have different roles. Neither identifies a SmartBridge. Ignore default routes belonging to Ethernet, VPNs and other adapters.
+3. Allow a bounded [mDNS lookup](#finding-a-smartbridge-on-the-lan) on that interface. Only client mode has produced a verified advertisement. An empty result in AP mode is inconclusive.
+4. If there is no unique candidate, ask for the address supplied by the provider or device instructions. An explicit host bypasses discovery. If there is no usable local route, stop and check AP association and IPv4 configuration. Do not invent a subnet, sweep addresses or reuse the home LAN address.
+5. Check NET2GRID identity and current WLAN mode before offering setup. Require explicit selection on ambiguity. A gateway, SSID, service name or HTTP response alone is insufficient. The API does not enumerate mode strings. Treat an unknown mode as unverified.
+
+### Access requirements and fallback
+
+The Gen2 User LAN API 0.0.3 specifies the following access rules. **All four routes remain untested on a physical AP.** The client-mode observations are from one SBWF4612 running 3.5.1.
+
+| Route | Documented access | Client-mode evidence |
+| --- | --- | --- |
+| GET [`/info`][info] | Public | HTTP 200 without a token |
+| GET [`/wlan/info`][wlan-info] | Public | HTTP 200, mode `Client`. AP fields may also be present. |
+| POST [`/wlan/scan`][wlan-scan] | Protected | Mock only |
+| POST [`/wlan/join`][wlan-join] | Protected | Mock only |
+
+GridNet has no LAN token support. Neither a public read nor a successful scan establishes join permission. On 401, stop and direct the user to the provider's setup process. A 403 does not identify the cause. If only scanning is unsupported, manual SSID entry can replace network selection where join is supported. If joining is unsupported, use provider setup. A 503 may be temporary. Never test access by sending dummy credentials or automatically repeating a join.
+
+A 200 from join acknowledges an attempt. Follow [recovery guidance](../README.md#recover-access) and verify the original identity, client mode and exact target SSID. A lost response leaves the outcome unknown.
+
+### Remaining hardware evidence
+
+Use a separately authorized, recoverable test unit. Keep a working bridge connected. Record the model, firmware, OS, first-boot or recovery state, LED pattern, lease and router presence, mDNS availability, whether each candidate matches the bridge, mode and HTTP statuses. Keep network names, addresses, identifiers, keys and raw responses private. Test the two reads first. A scan and a real join require separate permission. Record the join acknowledgement and subsequent verification separately.
+
 ## Finding a SmartBridge on the LAN
 
 The [discovery research](https://github.com/klaasnicolaas/python-gridnet/issues/1458) identified DNS-SD over mDNS as a way to find an SBWF4612 in client mode. GridNet implements this in [`gridnet discover`](../README.md#find-a-smartbridge). Use `--host` to select a bridge explicitly.

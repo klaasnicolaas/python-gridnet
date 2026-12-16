@@ -10,7 +10,7 @@ from .exceptions import (
     GridNetUnsupportedEndpointError,
 )
 from .gridnet import GridNet
-from .models import Device, SmartBridge
+from .models import Device, SmartBridge, ValidationResult
 
 __all__ = [
     "Device",
@@ -23,4 +23,5 @@ __all__ = [
     "GridNetUnavailableError",
     "GridNetUnsupportedEndpointError",
     "SmartBridge",
+    "ValidationResult",
 ]

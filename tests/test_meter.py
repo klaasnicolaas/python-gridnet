@@ -1,4 +1,4 @@
-"""Test optional LAN reads independently of validation."""
+"""Test meter status and per-phase measurements."""
 
 import pytest
 from aresponses import ResponsesMockServer
@@ -91,7 +91,7 @@ async def test_meter_status(
 
 
 @pytest.mark.parametrize("status", [401, 404])
-async def test_optional_errors(
+async def test_meter_and_phase_errors(
     aresponses: ResponsesMockServer, gridnet_client: GridNet, status: int
 ) -> None:
     """Preserve the shared HTTP error classification for each call."""

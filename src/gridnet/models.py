@@ -102,7 +102,7 @@ class ValidationResult:
 
 @dataclass(frozen=True)
 class MeterStatus:
-    """Status reported by a meter interface and its optional serial number."""
+    """Meter interface status and serial number when reported."""
 
     status: str
     meter_serial: str | None = None

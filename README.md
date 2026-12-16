@@ -59,6 +59,19 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
+### Handling errors
+
+Catch `GridNetError` to handle all client failures. Earlier versions reported HTTP errors as `GridNetConnectionError`. Callers catching only that exception should also handle the new exceptions below. All are available from `gridnet`.
+
+| Exception | When to handle it |
+| --- | --- |
+| `GridNetAuthenticationError` | HTTP 401 on any request, even after earlier successful reads. This client requires LAN authentication to be disabled. Contact your device provider for assistance. |
+| `GridNetConnectionError` | Transport failure or timeout, including while reading the response body. |
+| `GridNetUnsupportedEndpointError` | HTTP 404 or 405 for the requested path or method. |
+| `GridNetUnavailableError` | HTTP 503. The device cannot currently provide the requested service or data. |
+| `GridNetAPIError` | Other HTTP failures, including 403, or a top-level API status other than `ok`. This also catches the unsupported endpoint and unavailable errors above. |
+| `GridNetInvalidResponseError` | Invalid JSON, a non-object response or data that the requested model cannot parse. |
+
 ## Data
 
 You can read the following data with this package, the `power flow` entity can also

@@ -97,7 +97,7 @@ Python callers with `gridnet[cli]` installed can use `from gridnet.discovery imp
 
 The read commands above fetch each route once per command. Both formats omit the device ID, batch and meter serial numbers. Tables show UTC times and use `—` for missing data. JSON uses Unix seconds and `null`. A measured zero stays zero. Missing required meter readings return exit code 6.
 
-With `--json`, commands never prompt. Success writes one JSON object to stdout. For example, `validate` returns:
+With `--json`, commands never prompt. One-shot commands write one JSON object to stdout on success. For example, `validate` returns:
 
 ```json
 {"model":"SBWF4612","firmware":"3.5.1","power_w":330,"import_kwh":1234.6,"export_kwh":0.0}
@@ -109,7 +109,7 @@ The `meter` command returns `power_w`, `import_kwh`, `export_kwh` and their resp
 {"L1":{"power":{"value":-45,"unit":"W","time":1700000000},"current":{"value":0,"unit":"mA","time":1700000001},"voltage":null}}
 ```
 
-`gridnet --json --version` returns a `version` string. Help is always human-readable. Errors leave stdout empty and write diagnostics to stderr. In JSON mode the error code matches the process exit code:
+`gridnet --json --version` returns a `version` string. Help is always human-readable. Fatal errors write diagnostics to stderr. Any live samples already written remain on stdout. In JSON mode the error code matches the process exit code:
 
 ```json
 {"error":{"code":3,"message":"Contact your provider to arrange access with LAN authentication disabled."}}
@@ -127,6 +127,29 @@ The `meter` command returns `power_w`, `import_kwh`, `export_kwh` and their resp
 | 7 | Invalid response |
 | 8 | Other API error |
 | 130 | Interrupted |
+
+### Live measurements
+
+```bash
+gridnet --host 192.0.2.1 live
+gridnet --host 192.0.2.1 live --phases --interval 10
+gridnet --host 192.0.2.1 --json live --count 3
+```
+
+The terminal table refreshes in place until Ctrl+C. Redirected text prints one table per cycle. Use `--count` to limit the number of cycles, including temporary failures. The CLI waits five seconds after each cycle by default. Set `--interval` to a whole number of seconds, minimum two.
+
+Each cycle reads signed power (W) and import and export totals (kWh) from `/meter/now`. With `--phases`, it then reads `/meter/elec/phase` and preserves the reported units. An unsupported phase route is skipped for the rest of the session. No identity or history requests are made.
+
+With `--json`, stdout streams JSON Lines. Each cycle flushes one object with `observed_at` (Unix seconds), `readings`, `phases` and `backoff_s`. Readings use keys such as `power`, `import`, `export` and `L1.current`. Each contains `value`, `unit`, `time` (device Unix seconds) and `state`.
+
+| State | Meaning |
+| --- | --- |
+| `current` | Sample is within the freshness window. Zero is a valid value. |
+| `stale` | Sample is older than 30 seconds or three configured intervals, whichever is longer. |
+| `unknown` | Value is present but its timestamp is absent or ahead of the local clock. |
+| `missing` | Value is unavailable, shown as `—` or JSON `null`. |
+
+The `phases` field reports `off`, `available`, `missing`, `unsupported` or temporarily `unavailable`. Connection failures and unavailable readings double the delay up to 60 seconds or the configured interval if longer. The stream reports that delay in `backoff_s`, which returns to `null` after recovery. Authentication errors stop the stream immediately with exit code 3.
 
 ### Wi-Fi
 

@@ -48,7 +48,7 @@ class Candidate:
     n2g_id: str | None = field(default=None, repr=False)
 
 
-def _interfaces(interface: str | None) -> list[IPv4Interface]:
+def _links(interface: str | None) -> list[tuple[str, IPv4Interface]]:
     """Select local LAN addresses, excluding loopback and point-to-point links."""
     result = []
     for adapter in get_adapters():
@@ -61,8 +61,13 @@ def _interfaces(interface: str | None) -> list[IPv4Interface]:
             if local.network.prefixlen < 31 and any(
                 local.network.subnet_of(block) for block in _PRIVATE
             ):
-                result.append(local)
+                result.append((adapter.name, local))
     return result
+
+
+def _interfaces(interface: str | None) -> list[IPv4Interface]:
+    """Collect addresses for the multicast browser."""
+    return [local for _, local in _links(interface)]
 
 
 async def _browse(interfaces: list[IPv4Interface], budget: float) -> list[IPv4Address]:

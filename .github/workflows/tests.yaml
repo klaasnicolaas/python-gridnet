@@ -61,7 +61,7 @@ jobs:
           uv venv --python "$UV_PYTHON" cli
           uv pip install --python cli/bin/python "${wheel}[cli]"
           cli/bin/gridnet --help
-          for command in discover info validate meter phases live wifi diagnose reboot; do
+          for command in discover setup info validate meter phases live wifi diagnose reboot; do
             cli/bin/gridnet "$command" --help
           done
           cli/bin/gridnet meter info --help

@@ -17,7 +17,6 @@ from rich.table import Table
 from rich.text import Text
 
 from gridnet import (
-    Device,
     GridNet,
     GridNetAPIError,
     GridNetAuthenticationError,
@@ -30,7 +29,7 @@ from gridnet import (
 )
 from gridnet.gridnet import VERSION
 
-from . import OperationError, diagnostic, terminal
+from . import OperationError, diagnostic, identify_bridge, terminal
 from .live import Monitor, stream
 from .wifi import wifi
 
@@ -183,20 +182,11 @@ def _check_error(error: GridNetError) -> str:
     return "rejected"
 
 
-async def _bridge(client: GridNet) -> Device:
-    """Check the target before sending a diagnostic or reboot POST."""
-    device = await client.device()
-    if device.manufacturer.strip().casefold() != "net2grid":
-        msg = "Unexpected device manufacturer"
-        raise GridNetInvalidResponseError(msg)
-    return device
-
-
 async def _diagnose(client: GridNet) -> dict[str, object]:
     """Only ask an identified bridge to perform the internet test."""
     checks: dict[str, object] = {"measurements": "skipped", "internet": "skipped"}
     try:
-        await _bridge(client)
+        await identify_bridge(client)
     except GridNetError as error:
         return {"bridge": _check_error(error), **checks}
     try:
@@ -229,7 +219,7 @@ def reboot(ctx: typer.Context) -> None:
     if settings.as_json or not terminal():
         msg = "Reboot requires an interactive terminal without --json."
         raise OperationError(msg)
-    device = asyncio.run(settings.request(_bridge))
+    device = asyncio.run(settings.request(identify_bridge))
     typer.confirm(
         f"Reboot {device.model!r} at {settings.host}? "
         "This will temporarily interrupt access and measurements. Continue",
@@ -237,7 +227,7 @@ def reboot(ctx: typer.Context) -> None:
     )
 
     async def send(client: GridNet) -> None:
-        if (await _bridge(client)).n2g_id != device.n2g_id:
+        if (await identify_bridge(client)).n2g_id != device.n2g_id:
             msg = "The target bridge changed. No reboot requested."
             raise OperationError(msg)
         try:
@@ -254,7 +244,7 @@ def reboot(ctx: typer.Context) -> None:
     async def check(client: GridNet) -> None:
         await asyncio.sleep(5)
         try:
-            same = (await _bridge(client)).n2g_id == device.n2g_id
+            same = (await identify_bridge(client)).n2g_id == device.n2g_id
         except GridNetError:
             same = False
         if not same:
@@ -392,6 +382,38 @@ def phases(ctx: typer.Context) -> None:
     if not readings:
         table.caption = "No phase measurements reported."
     settings.display({name: asdict(phase) for name, phase in readings.items()}, table)
+
+
+@app.command()
+def setup(
+    ctx: typer.Context,
+    host: Annotated[
+        str | None, typer.Option(help="Bridge address or hostname. Skip discovery.")
+    ] = None,
+    interface: Annotated[
+        str | None, typer.Option(help="Computer's IPv4 address on the bridge Wi-Fi.")
+    ] = None,
+) -> None:
+    """Identify a SmartBridge in access point mode without changing settings."""
+    from .onboarding import locate  # noqa: PLC0415
+
+    settings: Settings = ctx.obj
+    if settings.host is not None and host is not None:
+        msg = "Supply --host only once."
+        raise OperationError(msg)
+    target = host if host is not None else settings.host
+    if target is not None and (not target or not _valid_host(target)):
+        msg = "Invalid host."
+        raise typer.BadParameter(msg)
+    bridge = asyncio.run(locate(target, interface, settings.timeout))
+    settings.display(
+        {
+            "host": bridge.host,
+            "model": bridge.device.model,
+            "firmware": bridge.device.firmware,
+            "mode": "AP",
+        }
+    )
 
 
 @app.command()

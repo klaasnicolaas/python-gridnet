@@ -3,9 +3,20 @@
 import json
 import sys
 
+from gridnet import Device, GridNet, GridNetInvalidResponseError
+
 
 class OperationError(Exception):
     """A safe, user-facing explanation of a refused or unverified operation."""
+
+
+async def identify_bridge(client: GridNet) -> Device:
+    """Check the target before sending any setup or management request."""
+    device = await client.device()
+    if device.manufacturer.strip().casefold() != "net2grid":
+        msg = "Unexpected device manufacturer"
+        raise GridNetInvalidResponseError(msg)
+    return device
 
 
 def terminal() -> bool:

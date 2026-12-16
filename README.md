@@ -85,6 +85,20 @@ For `--interface`, supply the local IPv4 address of your computer's network adap
 
 Python callers with `gridnet[cli]` installed can use `from gridnet.discovery import discover` and `await discover(timeout=10)`. Each call returns fresh candidates. For a known device, compare its saved `n2g_id` privately with a unique verified result after an address change. The CLI omits IDs. Discovery was tested on macOS with an SBWF4612 running 3.5.1 in client mode. Access point mode, real network changes, Linux and Windows remain unverified.
 
+### Identify a bridge during first setup
+
+Install the CLI before leaving your home network. Connect your computer to the SmartBridge access point using the instructions for your device, then run `gridnet setup`. This step only checks the device identity and Wi-Fi mode. It does not send credentials or change either device's settings.
+
+```bash
+gridnet setup
+gridnet setup --interface LOCAL_IPV4
+gridnet setup --host BRIDGE_ADDRESS
+```
+
+If several adapters are available, replace `LOCAL_IPV4` with **your computer's IPv4 address** on the bridge Wi-Fi. Setup uses bounded mDNS discovery and checks the selected interface's on-link gateway when available on macOS or Linux. Other platforms use mDNS. If no bridge is found or multiple bridges respond, supply the known **bridge address** with `--host` to skip browsing and gateway detection. A hostname must resolve to one IPv4 address on a directly connected private network.
+
+Use `gridnet --json setup` for the verified address, model, firmware and mode. A bridge already in client mode can be managed with [Wi-Fi commands](#wi-fi). Unknown modes stop setup. See the [AP evidence and limitations](https://github.com/klaasnicolaas/python-gridnet/blob/main/docs/lan-api.md#first-setup-via-the-smartbridge-access-point). These checks have been tested with simulated interfaces and responses only.
+
 ### Read a selected bridge
 
 | Command | Reads | Output |

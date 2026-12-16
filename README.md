@@ -22,39 +22,50 @@ Asynchronous Python client for Net2Grid devices.
 
 ## About
 
-A python package with which you can read the data from a [NET2GRID][net2grid] device
-via a local api. Net2Grid supplies energy hardware to brands, that can market it as a
-white label product.
+GridNet is an asynchronous Python client for reading a NET2GRID SmartBridge over your local network. You can read the device identity, current power, energy totals, meter status and measurements per phase.
+
+## Before you connect
+
+Use Python 3.13 or later and the local IP address or hostname of your SmartBridge. **LAN authentication must be disabled for GridNet to read measurements.** Providers can configure otherwise identical devices differently. The client does not log in to the cloud, accept or renew LAN tokens, or change device settings.
 
 ## Supported SmartBridges
 
-- SBWF3102 ([Pure Energie][pure-energie])
-- SBWF4612 (firmware 3.5.1, electricity and L1)
+[Pure Energie][pure-energie] previously offered the NET2GRID SBWF3102 under its own brand. GridNet continues to support installed units. The table shows the evidence for each firmware version.
 
-See [hardware compatibility](docs/lan-api.md#hardware-compatibility) for the methods tested on each firmware version.
+| Model | Firmware | Verified methods and limits |
+| --- | --- | --- |
+| SBWF3102 | 1.6.16 | Stored responses cover `device()`, `smartbridge()` and `validate()`. Meter status and phase measurements remain unverified. |
+| SBWF4612 | 3.5.1 | All five methods worked on one device. It reported electricity, zero export and L1. Gas and multiple phases have only been simulated. |
+
+See the [hardware compatibility matrix](https://github.com/klaasnicolaas/python-gridnet/blob/main/docs/lan-api.md#hardware-compatibility) for the corresponding endpoints and test evidence.
 
 ## Installation
 
 ```bash
-pip install gridnet
+python -m pip install gridnet
 ```
 
 ## Usage
 
+Replace `192.0.2.1` with the local address of your SmartBridge.
+
 ```py
 import asyncio
 
-from gridnet import GridNet
+from gridnet import GridNet, GridNetAuthenticationError, GridNetError
 
 
-async def main():
-    """Show example on getting data from your device."""
-    async with GridNet(
-        host="127.0.0.1",
-    ) as client:
-        result = await client.validate()
-        print(result.device)
-        print(result.smartbridge)
+async def main() -> None:
+    async with GridNet(host="192.0.2.1") as client:
+        try:
+            result = await client.validate()
+        except GridNetAuthenticationError:
+            print("Contact your provider about LAN authentication.")
+        except GridNetError as error:
+            print(f"Could not read the SmartBridge: {error}")
+        else:
+            print(result.device.model, result.device.firmware)
+            print(result.smartbridge.power_flow, "W")
 
 
 if __name__ == "__main__":
@@ -63,13 +74,17 @@ if __name__ == "__main__":
 
 ### Validating access
 
-`await client.validate()` reads `/info` followed by `/meter/now` once each. It returns a `ValidationResult` containing the `Device` and first `SmartBridge` reading. A successful check confirms access at that moment. Later calls to `device()` or `smartbridge()` make fresh requests and can still fail.
+`await client.validate()` calls `device()` (GET `/info`) followed by `smartbridge()` (GET `/meter/now`). It returns a `ValidationResult` containing the `Device` and first `SmartBridge` reading. Reuse these results to avoid duplicate requests. Call either method again for fresh data.
 
-Both validation and ordinary reads check the identity fields and expect integer readings in W and Wh. If the device omits `batch`, `Device.batch` is an empty string. Missing measurements are distinct from a measured zero.
+### Troubleshooting LAN authentication
+
+A device can return its identity while refusing access to measurements. If any call raises `GridNetAuthenticationError` (HTTP 401), confirm the local address and contact your device provider. Ask whether they can arrange local access with LAN authentication disabled for your model and firmware. Once the provider confirms access, run `validate()` again.
+
+HTTP 403 alone does not establish that LAN authentication is enabled. For a timeout, check network reachability. If readings are temporarily unavailable, check the meter connection and try again later.
 
 ### Handling errors
 
-Catch `GridNetError` to handle all client failures. Earlier versions reported HTTP errors as `GridNetConnectionError`. Callers catching only that exception should also handle the new exceptions below. All are available from `gridnet`.
+Catch `GridNetError` to handle all client failures, or catch the specific exceptions below. All are available from `gridnet`.
 
 | Exception | When to handle it |
 | --- | --- |
@@ -105,7 +120,7 @@ The existing `smartbridge()` method converts both energy totals from Wh to kWh a
 
 ### Meter status and per-phase measurements
 
-Use `meter_info()` to check the connected meters and `phases()` to read electrical measurements per phase. Each call makes one GET request.
+Inside the open client context, use `meter_info()` to check the connected meters and `phases()` to read electrical measurements per phase. Each call makes one GET request.
 
 ```py
 info = await client.meter_info()
@@ -120,7 +135,7 @@ for name, phase in (await client.phases()).items():
 - `meter_info()` calls `/meter/info` and returns a `MeterInfo`. Its `time` is the device-reported status timestamp in Unix seconds. Each of `electricity` and `gas` is a `MeterStatus` or `None` if absent. A `MeterStatus` contains a status string and the `meter_serial` when reported.
 - `phases()` calls `/meter/elec/phase` and returns a dictionary of reported phase names (`L1`, `L2`, `L3`) to `Phase` objects. Each `power`, `current` and `voltage` is a `Measurement` or `None`. Each sample retains its own Unix timestamp in seconds, integer value and unit without scaling or rounding. Zero and negative power are preserved.
 
-On one SBWF4612 running 3.5.1 we observed electricity status and L1 readings in W, mA and V. Gas and multiple phases have only been tested with simulated responses. See the [LAN capability matrix](docs/lan-api.md) for hardware evidence and limitations.
+Read the unit from each sample. For example, the tested SBWF4612 reported current in mA, power in W and voltage in V.
 
 ## Contributing
 

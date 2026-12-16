@@ -1,0 +1,10 @@
+{
+  "mode": "client",
+  "ap_ssid": "Example bridge",
+  "client_ssid": "Example network",
+  "join_status": 1,
+  "ip": "192.0.2.1",
+  "gateway": "192.0.2.254",
+  "subnet": "255.255.255.0",
+  "dns": "192.0.2.254"
+}

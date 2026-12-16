@@ -19,8 +19,10 @@ from .models import (
     SmartBridge,
     ValidationResult,
 )
+from .wlan import AccessPoint, WLANInfo
 
 __all__ = [
+    "AccessPoint",
     "Device",
     "GridNet",
     "GridNetAPIError",
@@ -36,4 +38,5 @@ __all__ = [
     "Phase",
     "SmartBridge",
     "ValidationResult",
+    "WLANInfo",
 ]

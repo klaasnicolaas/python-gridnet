@@ -10,7 +10,7 @@ from importlib import metadata
 from typing import Any, Self
 
 from aiohttp import ClientError, ClientSession
-from aiohttp.hdrs import METH_GET
+from aiohttp.hdrs import METH_GET, METH_POST
 from yarl import URL
 
 from .exceptions import (
@@ -22,6 +22,7 @@ from .exceptions import (
     GridNetUnsupportedEndpointError,
 )
 from .models import Device, MeterInfo, Phase, SmartBridge, ValidationResult
+from .wlan import AccessPoint, WLANInfo
 
 VERSION = metadata.version("gridnet")
 
@@ -45,6 +46,24 @@ def _check_status(status: int) -> None:
         raise GridNetAPIError(msg)
 
 
+def _decode_response(body: bytes, uri: str, *, allow_empty: bool) -> dict[str, Any]:
+    """Decode JSON or an empty acknowledgement for a command."""
+    if allow_empty and not body.strip():
+        return {}
+    try:
+        payload = json.loads(body)
+    except (ValueError, RecursionError):
+        # JSONDecodeError retains the entire body, including WLAN secrets.
+        payload = None
+    if not isinstance(payload, dict):
+        msg = f"Expected a JSON object from {uri}"
+        raise GridNetInvalidResponseError(msg)
+    if payload.get("status", "ok") != "ok":
+        msg = f"Device reported a failure for {uri}"
+        raise GridNetAPIError(msg)
+    return payload
+
+
 @dataclass
 class GridNet:
     """Main class for handling connections with the devices."""
@@ -61,6 +80,7 @@ class GridNet:
         *,
         method: str = METH_GET,
         data: dict[str, Any] | None = None,
+        allow_empty: bool = False,
     ) -> dict[str, Any]:
         """Handle a request to the device.
 
@@ -69,6 +89,7 @@ class GridNet:
             uri: Request URI, without '/', for example, 'status'
             method: HTTP Method to use.
             data: Dictionary of data to send to the API.
+            allow_empty: Accept an empty acknowledgement for a command.
 
         Returns:
         -------
@@ -90,6 +111,7 @@ class GridNet:
             self.session = ClientSession()
             self._close_session = True
 
+        wlan = uri.startswith("wlan/")
         try:
             async with (
                 asyncio.timeout(self.request_timeout),
@@ -99,30 +121,24 @@ class GridNet:
                     json=data,
                     headers=headers,
                     raise_for_status=False,
+                    allow_redirects=not wlan,
                 ) as response,
             ):
                 _check_status(response.status)
                 body = await response.read()
-        except TimeoutError as exception:
-            msg = f"Request to {self.host} timed out"
-            raise GridNetConnectionError(msg) from exception
         except (ClientError, OSError) as exception:
-            msg = f"Error occurred while communicating with {self.host}"
-            raise GridNetConnectionError(msg) from exception
+            if isinstance(exception, TimeoutError):
+                msg = f"Request to {self.host} timed out"
+            else:
+                msg = f"Error occurred while communicating with {self.host}"
+            if not wlan:
+                raise GridNetConnectionError(msg) from exception
+        else:
+            return _decode_response(body, uri, allow_empty=allow_empty)
 
-        try:
-            payload = json.loads(body)
-        except (ValueError, RecursionError) as exception:
-            msg = f"Invalid JSON from {uri}"
-            raise GridNetInvalidResponseError(msg) from exception
-
-        if not isinstance(payload, dict):
-            msg = f"Expected a JSON object from {uri}"
-            raise GridNetInvalidResponseError(msg)
-        if payload.get("status", "ok") != "ok":
-            msg = f"Device reported a failure for {uri}"
-            raise GridNetAPIError(msg)
-        return payload
+        # A transport exception may contain a partial WLAN response with keys.
+        # Raise outside the handler to avoid retaining it as exception context.
+        raise GridNetConnectionError(msg)
 
     async def validate(self) -> ValidationResult:
         """Read identity and current measurements once, in that order."""
@@ -179,6 +195,36 @@ class GridNet:
             msg = "Unrecognized phase response"
             raise GridNetInvalidResponseError(msg)
         return phases
+
+    async def wlan_info(self) -> WLANInfo:
+        """Read the current WLAN status without exposing the AP key."""
+        return WLANInfo.from_dict(await self._request("wlan/info"))
+
+    async def wlan_scan(self) -> list[AccessPoint]:
+        """Ask the bridge to scan for Wi-Fi networks."""
+        data = await self._request("wlan/scan", method=METH_POST)
+        networks = data.get("APList")
+        if not isinstance(networks, list):
+            msg = "Invalid WLAN scan response"
+            raise GridNetInvalidResponseError(msg)
+        return [AccessPoint.from_dict(network) for network in networks]
+
+    async def wlan_join(self, ssid: str, key: str) -> None:
+        """Request a join over local HTTP. Acceptance does not confirm connection."""
+        await self._request(
+            "wlan/join",
+            method=METH_POST,
+            data={"ssid": ssid, "key": key},
+            allow_empty=True,
+        )
+
+    async def wlan_leave(self) -> None:
+        """Request disconnection and a return to access point mode."""
+        await self._request("wlan/leave", method=METH_POST, allow_empty=True)
+
+    async def wlan_wps(self) -> None:
+        """Request WPS pairing on the bridge."""
+        await self._request("wlan/wps", method=METH_POST, allow_empty=True)
 
     async def close(self) -> None:
         """Close open client session."""

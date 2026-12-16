@@ -7,7 +7,7 @@ import json
 from dataclasses import dataclass
 from http import HTTPStatus
 from importlib import metadata
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 from aiohttp import ClientError, ClientSession
 from aiohttp.hdrs import METH_GET, METH_POST
@@ -121,7 +121,7 @@ class GridNet:
                     json=data,
                     headers=headers,
                     raise_for_status=False,
-                    allow_redirects=not wlan and uri != "info",
+                    allow_redirects=method == METH_GET and not wlan and uri != "info",
                 ) as response,
             ):
                 _check_status(response.status)
@@ -199,6 +199,26 @@ class GridNet:
     async def wlan_info(self) -> WLANInfo:
         """Read the current WLAN status without exposing the AP key."""
         return WLANInfo.from_dict(await self._request("wlan/info"))
+
+    async def wlan_ping(self) -> Literal["passed", "failed", "unknown"]:
+        """Run the bridge's internet test without exposing arbitrary result text."""
+        data = await self._request("wlan/ping", method=METH_POST)
+        result = data.get("result")
+        if not isinstance(result, str):
+            msg = "Invalid internet test response"
+            raise GridNetInvalidResponseError(msg)
+        match result.strip().casefold():
+            case "ok" | "success" | "passed":
+                return "passed"
+            case "failed" | "failure" | "error":
+                return "failed"
+            case _:
+                return "unknown"
+
+    async def reboot(self) -> Literal["accepted"]:
+        """Request one reboot. Acknowledgement does not establish completion."""
+        await self._request("reset", method=METH_POST, allow_empty=True)
+        return "accepted"
 
     async def wlan_scan(self) -> list[AccessPoint]:
         """Ask the bridge to scan for Wi-Fi networks."""

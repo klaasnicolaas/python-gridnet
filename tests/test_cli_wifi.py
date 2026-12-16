@@ -35,7 +35,7 @@ NETWORKS = [
 @pytest.fixture
 def terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     """Simulate an interactive terminal."""
-    monkeypatch.setattr("gridnet.cli.wifi._terminal", lambda: True)
+    monkeypatch.setattr("gridnet.cli.wifi.terminal", lambda: True)
 
 
 def test_wifi_reads(capsys: pytest.CaptureFixture[str]) -> None:

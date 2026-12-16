@@ -95,15 +95,15 @@ Before exposing the other history routes, verify the start epoch, sample order, 
 
 On one SBWF4612 running 3.5.1, the status route returned HTTP 200 without credentials. The [status fixture](../tests/fixtures/sbwf4612/3.5.1/wlan-info.json) uses synthetic values based on the observed field types and omits keys and identifiers. The [scan fixture](../tests/fixtures/wlan-scan.json) is synthetic. All WLAN POST requests were tested against mocks only.
 
-See [Wi-Fi management](../README.md#wi-fi-management) for credential handling and verification after a network change. The ping and reset routes are documented here for reference only.
+See [Wi-Fi management](../README.md#wi-fi-management) for credential handling and verification after a network change. See [diagnostics and reboot](../README.md#diagnostics-and-reboot) for the separate CLI operations. Both POST routes have mock coverage only.
 
 | Method and path | Effect | Documented access and responses |
 | --- | --- | --- |
 | GET [/wlan/info][wlan-info] | `wlan_info()` reads connection state and discards the AP key | Public, 200 or 503 |
-| POST [/wlan/ping][wlan-ping] | Internet connectivity test | Public, 200 or 503 |
+| POST [/wlan/ping][wlan-ping] | `wlan_ping()` tests internet connectivity from the bridge | Public, 200 or 503 |
 | POST [/wlan/scan][wlan-scan] | `wlan_scan()` asks the bridge for nearby networks | Protected, 200, 401 or 503 |
 | POST [/wlan/join][wlan-join], [/wlan/leave][wlan-leave], [/wlan/wps][wlan-wps] | `wlan_join()`, `wlan_leave()`, `wlan_wps()` request a network change or pairing | Protected, 200, 401 or 503. Join also lists 400 for invalid input. |
-| POST [/reset][reset] | Reboots the bridge | Protected, 200 or 401 |
+| POST [/reset][reset] | `reboot()` requests a bridge reboot | Protected, 200 or 401 |
 
 [info]: https://docs.net2grid.com/lan-api/general/info
 [reset]: https://docs.net2grid.com/lan-api/general/reset

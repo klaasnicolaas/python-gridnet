@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import getpass
-import sys
 import warnings
 from dataclasses import replace
 from typing import TYPE_CHECKING, Annotated
@@ -21,6 +20,8 @@ from gridnet import (
     GridNetInvalidResponseError,
 )
 
+from . import OperationError, terminal
+
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
@@ -32,10 +33,6 @@ _RECOVERY = (
     "gridnet --host ADDRESS wifi status. If joining failed, connect to the "
     "bridge's access point and use its address to run wifi connect again."
 )
-
-
-class WifiError(Exception):
-    """A safe, user-facing explanation of a refused or unverified operation."""
 
 
 @wifi.command()
@@ -83,16 +80,11 @@ def scan(ctx: typer.Context) -> None:
     _scan(ctx.obj)
 
 
-def _terminal() -> bool:
-    """Check all streams used for prompts and warnings."""
-    return all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr))
-
-
 def _interactive(settings: Settings) -> None:
     """Refuse changes before scanning or requesting credentials."""
-    if settings.as_json or not _terminal():
+    if settings.as_json or not terminal():
         msg = "Wi-Fi changes require an interactive terminal without --json."
-        raise WifiError(msg)
+        raise OperationError(msg)
 
 
 def _select(settings: Settings) -> str:
@@ -173,7 +165,7 @@ def _verify(settings: Settings, identity: str, ssid: str) -> None:
         except (GridNetError, typer.BadParameter):
             pass
     msg = f"Connection unverified. {_RECOVERY}"
-    raise WifiError(msg)
+    raise OperationError(msg)
 
 
 @wifi.command()
@@ -198,7 +190,7 @@ def connect(
     async def join(client: GridNet) -> bool:
         if (await client.device()).n2g_id != device.n2g_id:
             msg = "The target bridge changed. No credentials sent."
-            raise WifiError(msg)
+            raise OperationError(msg)
         try:
             await client.wlan_join(target, key)
         except (GridNetConnectionError, GridNetInvalidResponseError):
@@ -223,7 +215,7 @@ def _change(
         asyncio.run(settings.request(request))
     except (GridNetConnectionError, GridNetInvalidResponseError):
         msg = f"Request outcome unknown. {_RECOVERY}"
-        raise WifiError(msg) from None
+        raise OperationError(msg) from None
     typer.echo("Request accepted. Check wifi status to confirm the new state.")
 
 

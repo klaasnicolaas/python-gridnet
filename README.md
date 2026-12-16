@@ -118,7 +118,7 @@ The `meter` command returns `power_w`, `import_kwh`, `export_kwh` and their resp
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | Missing CLI dependencies, refused or unverified Wi-Fi change, or other GridNet failure |
+| 1 | Incomplete diagnostics, refused or unverified operation, missing CLI dependencies or other GridNet failure |
 | 2 | Invalid command or arguments |
 | 3 | LAN authentication required |
 | 4 | Connection failure or timeout |
@@ -127,6 +127,20 @@ The `meter` command returns `power_w`, `import_kwh`, `export_kwh` and their resp
 | 7 | Invalid response |
 | 8 | Other API error |
 | 130 | Interrupted |
+
+### Diagnostics and reboot
+
+Run `gridnet --host ADDRESS diagnose` to check the bridge on your LAN, measurement access and the bridge's own internet test. The command never changes settings or reboots the bridge. Use `gridnet --host ADDRESS --json diagnose` for a report without addresses, device IDs, network keys or raw responses.
+
+```json
+{"bridge":"reachable","measurements":"authentication_required","internet":"passed"}
+```
+
+If the bridge cannot be identified, the other checks are `skipped`. Otherwise the internet test runs even if the meter rejects access. The report goes to stdout. Exit code 0 means all three checks passed. Exit code 1 means at least one check failed or could not be verified.
+
+The separate `gridnet --host ADDRESS reboot` command displays the model and address and asks for confirmation in an interactive terminal. It rechecks the device ID before sending one reboot request. Access and measurements may be interrupted. After acknowledgement the CLI waits five seconds and checks the same bridge once. Exit code 0 confirms acknowledgement and reachability only. The API provides no proof that the reboot completed. If the response is lost, check `validate` later. The CLI never repeats the request automatically.
+
+For Python callers, `await client.wlan_ping()` returns `passed`, `failed` or `unknown`. The [ping schema](https://docs.net2grid.com/lan-api/wlan/wlan-ping) does not enumerate result strings. GridNet treats `ok`, `success` and `passed` as positive, `failed`, `failure` and `error` as negative, and other strings as unknown. `await client.reboot()` sends the [reboot request](https://docs.net2grid.com/lan-api/general/reset) immediately and returns `accepted` on acknowledgement. Both methods raise the standard GridNet exceptions on request errors.
 
 ### Live measurements
 

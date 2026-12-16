@@ -60,7 +60,7 @@ async def main() -> None:
         try:
             result = await client.validate()
         except GridNetAuthenticationError:
-            print("Contact your provider to arrange local access without LAN authentication.")
+            print("Contact your provider about LAN authentication.")
         except GridNetError as error:
             print(f"Could not read the SmartBridge: {error}")
         else:

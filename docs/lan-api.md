@@ -37,6 +37,36 @@ No physical unit returned HTTP 401 during this verification. The local HTTP test
 
 The [SBWF4602](https://release-notes.net2grid.com/announcements/sbwf4602-release-notes-v2-30-3) and [SBWF4612](https://release-notes.net2grid.com/announcements/sbwf4612-release-notes-v2-30-3) v2.30.3 notes describe meter-dependent phase data including a total. The schema lists L1–L3. Verify the model and firmware of each additional unit before extending the matrix.
 
+## Finding a SmartBridge on the LAN
+
+**Decision for [#1458](https://github.com/klaasnicolaas/python-gridnet/issues/1458), 2026-12-16.** A separate implementation issue for an explicit `gridnet discover` command is justified. DNS-SD over mDNS located one SBWF4612 in client mode without a known target address. The current CLI still uses `--host`. Reconnection after an actual Wi-Fi change remains unverified.
+
+### Evidence
+
+| Source or test | Finding | Limit |
+| --- | --- | --- |
+| [NET2GRID LAN guide](https://docs.net2grid.com/integration-guide/lan-api), [identity](https://docs.net2grid.com/lan-api/general/info) and [Wi-Fi status](https://docs.net2grid.com/lan-api/wlan/wlan-info) | The guide describes local HTTP access by address and a cloud management API for obtaining that address. | These pages give no mDNS service name or SSDP search target. Cloud credentials are outside GridNet's scope. |
+| Home Assistant Pure Energie [manifest](https://github.com/home-assistant/core/blob/95a79104144c03c3d6164374954d0e00337272d0/homeassistant/components/pure_energie/manifest.json) and [config flow](https://github.com/home-assistant/core/blob/95a79104144c03c3d6164374954d0e00337272d0/homeassistant/components/pure_energie/config_flow.py) | Matches `smartbridge*` on `_http._tcp.local.`, reads identity and uses `n2g_id` to update a known host. | The name is a candidate filter. Other devices can advertise the same prefix. |
+| macOS Bonjour, SBWF4612 firmware 3.5.1, hardware 1, WLAN mode `Client` | An eight-second HTTP service browse found one matching instance. Its SRV record pointed to a local hostname on port 80. The IPv4 address matched the authorized device. Two `device()` reads returned the same ID. | Same network and address throughout. No evidence yet for other firmware, SBWF3102, SBWF4602, IPv6 or AP mode. |
+| Independent Python 3.14.5 check using [zeroconf 0.154.1](https://pypi.org/project/zeroconf/0.154.1/) | Browsed the default interface for six seconds, filtered the same prefix case-insensitively and resolved one IPv4 endpoint. Compared the address and port with the known device only after resolution. | One macOS host. The observation windows are test parameters, not latency guarantees. |
+| Passive SSDP on the same interface | No IPv4 multicast NOTIFY from the known device in 60 seconds. | No active search was sent. A short silent window cannot rule out SSDP. Defer it pending positive evidence. |
+
+The checks used no subnet sweep, requests to unknown HTTP hosts, network changes or reboots. Service names, addresses, identifiers and network credentials are omitted.
+
+### Proposed CLI behavior
+
+1. **Find candidates.** Browse only the HTTP service type for a bounded interval. Resolve matching instances on the selected interface. Keep name collisions separate and deduplicate only after identity checks. Treat advertisements as untrusted. Restrict HTTP checks to local candidates on the supported port, without redirects or credentials. The current HTTP client follows redirects for `/info`, so disable that behavior for candidate checks before implementing discovery. Never issue a write during discovery.
+2. **Select explicitly.** List a temporary index, model, firmware and address for each verified candidate. Distinguish unreachable and authentication-blocked candidates. Omit raw IDs, service names and TXT records. Even with one result, let the user choose the address for `gridnet --host HOST validate`. JSON mode returns a list without prompting. An explicit host bypasses browsing. Never select the first reply automatically.
+3. **Check the target.** Before a Wi-Fi change, read `device()`, confirm the selected target and retain its ID in memory. An ID match helps prevent accidental mix-ups but cannot authenticate a device over plain HTTP. If identity is unavailable or ambiguous, stop before sending credentials. A readable identity does not guarantee measurement access. Preserve the existing 401 and 403 distinction.
+4. **Reconnect.** For [#1459](https://github.com/klaasnicolaas/python-gridnet/issues/1459), treat [join acceptance](https://docs.net2grid.com/lan-api/wlan/wlan-join) as the start of an attempt. Once the operator is on the target network, refresh candidates within a deadline or accept a new manual address. Match a fresh identity against the saved ID before checking `wlan_info()` for client mode and the intended SSID. Only then report verified success. On timeout, conflicting IDs or blocked access, report an unverified outcome. Do not retry the write.
+5. **Recover manually.** [mDNS](https://www.rfc-editor.org/rfc/rfc6762) is link-local. VLANs, guest isolation, VPN interfaces and multicast filtering can hide a reachable bridge. Offer interface selection or the address from the router's lease list. Manual addressing still requires a network path. A failed join can return the bridge to AP mode. Connect to its access point and use its documented local address with `--host` if browsing fails.
+
+### Implementation trade-offs and follow-up tests
+
+Use [python-zeroconf's async browser](https://python-zeroconf.readthedocs.io/en/latest/api.html) for [DNS-SD](https://www.rfc-editor.org/rfc/rfc6763) across platforms. The tested version requires Python 3.11+ and adds `ifaddr`. Keep discovery dependencies out of the base client and load them only for discovery. Bound resolution and close browsers and sockets on cancellation.
+
+Test duplicate names, repeated announcements, stale addresses reassigned to a different unit, same ID at a new address, missing identity, cancellation, blocked multicast and non-interactive output with fixtures. Verify interface selection and multicast permissions separately on macOS, Linux and Windows. Confirm AP behavior and a real IP change only in a separately authorized, recoverable setup.
+
 ## History (read-only, deferred)
 
 The documented JSON has `status` and `elec.<quantity>` with `interval`, `start_time`, `entry_count`, `unit` and integer `results[]`. All successful reads below returned HTTP 200 with status `ok` and used **`start` and `count`** instead of the two longer names. Counts below are measured array lengths. Intervals are interpreted as seconds.

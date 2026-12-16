@@ -31,6 +31,24 @@ On 2026-12-16 we called the four methods sequentially on one SBWF4612 and confir
 
 The [SBWF3102 identity](../tests/fixtures/device.json) and [meter readings](../tests/fixtures/smartbridge.json) cover the existing [public results](../tests/__snapshots__/test_models.ambr), including nonzero export and one-decimal kWh rounding. This response also includes power extrema and an empty gas object. Neither appeared on the SBWF4612. Both devices reported `batch`, which the vendor schema omits. The client defaults it to an empty string when absent.
 
+### CLI verification
+
+On 2026-12-17, the installed CLI wheel on macOS with Python 3.14.10 read one SBWF4612 running firmware 3.5.1, hardware 1, in client mode. The checks used an explicit host and JSON output. Only the observations below are retained. The discovery result is from the earlier macOS test on the same unit.
+
+| Commands | Evidence | Observed behavior and limits |
+| --- | --- | --- |
+| `info`, `validate`, `meter` | Live and fixtures | Model and firmware matched. Validation and meter output included signed power in W and import and export in kWh. SBWF3102 firmware 1.6.16 has fixture coverage only. |
+| `meter info`, `phases` | Live and fixtures | Electricity reported OK, gas was absent and only L1 was present. |
+| `live --phases --count 2` | Live and mocks | Both cycles reported three current aggregate values and L1 power, current and voltage. Tests simulate stale samples, missing values, cancellation and retry delays. |
+| `wifi status` | Live and fixture | Client mode with the expected status fields. No key in the CLI output. |
+| `discover` | Live and mocks | Terminal and JSON discovery found the address on the same LAN. Address changes and ambiguous identities were simulated. |
+| `wifi scan`, `wifi connect`, `wifi disconnect`, `wifi wps` | Mocks only | No physical scan, network change, pairing, access point recovery or reconnection test. |
+| `diagnose`, `reboot` | Mocks only | No physical internet test or reboot. Firmware-specific ping text and reboot timing remain unknown. |
+
+No physical CLI tests were performed on SBWF3102 or SBWF4602. The example scripts were tested with sanitized responses for SBWF3102 and SBWF4612. The [test workflow](../.github/workflows/tests.yaml) installs the wheel in separate base and CLI environments on Python 3.13, 3.14 and 3.15. It checks dependency isolation, example and command help, JSON output and exit codes without a bridge.
+
+For another unit, start with the [read commands](../README.md#read-a-selected-bridge). Record the model, firmware, hardware revision, platform and command outcomes. Omit addresses, service names, IDs, serials, network names and raw payloads. Test disruptive operations only with separate authorization and a way to [recover access](../README.md#recover-access).
+
 ### Authentication evidence
 
 No physical unit returned HTTP 401 during this verification. The local HTTP tests simulate the [documented authentication response](https://docs.net2grid.com/integration-guide/lan-api) without changing device settings. They cover [validation stopping at either required read](../tests/test_validation.py), [access changing after successful reads](../tests/test_exceptions.py) and [meter and phase requests](../tests/test_meter.py). A generic 403 remains an API error.
@@ -39,7 +57,7 @@ The [SBWF4602](https://release-notes.net2grid.com/announcements/sbwf4602-release
 
 ## Finding a SmartBridge on the LAN
 
-**Decision for [#1458](https://github.com/klaasnicolaas/python-gridnet/issues/1458), 2026-12-16.** A separate implementation issue for an explicit `gridnet discover` command is justified. DNS-SD over mDNS located one SBWF4612 in client mode without a known target address. The current CLI still uses `--host`. Reconnection after an actual Wi-Fi change remains unverified.
+The [discovery research](https://github.com/klaasnicolaas/python-gridnet/issues/1458) identified DNS-SD over mDNS as a way to find an SBWF4612 in client mode. GridNet implements this in [`gridnet discover`](../README.md#find-a-smartbridge). Use `--host` to select a bridge explicitly.
 
 ### Evidence
 
@@ -53,19 +71,17 @@ The [SBWF4602](https://release-notes.net2grid.com/announcements/sbwf4602-release
 
 The checks used no subnet sweep, requests to unknown HTTP hosts, network changes or reboots. Service names, addresses, identifiers and network credentials are omitted.
 
-### Proposed CLI behavior
+### Selection and reconnection
 
-1. **Find candidates.** Browse only the HTTP service type for a bounded interval. Resolve matching instances on the selected interface. Keep name collisions separate and deduplicate only after identity checks. Treat advertisements as untrusted. Restrict HTTP checks to local candidates on the supported port, without redirects or credentials. The current HTTP client follows redirects for `/info`, so disable that behavior for candidate checks before implementing discovery. Never issue a write during discovery.
-2. **Select explicitly.** List a temporary index, model, firmware and address for each verified candidate. Distinguish unreachable and authentication-blocked candidates. Omit raw IDs, service names and TXT records. Even with one result, let the user choose the address for `gridnet --host HOST validate`. JSON mode returns a list without prompting. An explicit host bypasses browsing. Never select the first reply automatically.
-3. **Check the target.** Before a Wi-Fi change, read `device()`, confirm the selected target and retain its ID in memory. An ID match helps prevent accidental mix-ups but cannot authenticate a device over plain HTTP. If identity is unavailable or ambiguous, stop before sending credentials. A readable identity does not guarantee measurement access. Preserve the existing 401 and 403 distinction.
-4. **Reconnect.** For [#1459](https://github.com/klaasnicolaas/python-gridnet/issues/1459), treat [join acceptance](https://docs.net2grid.com/lan-api/wlan/wlan-join) as the start of an attempt. Once the operator is on the target network, refresh candidates within a deadline or accept a new manual address. Match a fresh identity against the saved ID before checking `wlan_info()` for client mode and the intended SSID. Only then report verified success. On timeout, conflicting IDs or blocked access, report an unverified outcome. Do not retry the write.
-5. **Recover manually.** [mDNS](https://www.rfc-editor.org/rfc/rfc6762) is link-local. VLANs, guest isolation, VPN interfaces and multicast filtering can hide a reachable bridge. Offer interface selection or the address from the router's lease list. Manual addressing still requires a network path. A failed join can return the bridge to AP mode. Connect to its access point and use its documented local address with `--host` if browsing fails.
+Discovery treats service names as hints. It restricts candidates to directly connected private IPv4 networks and port 80. The identity request uses no credentials and follows no redirects. A verified identity does not authenticate a device over HTTP or establish access to measurements.
+
+The operator selects a host. Before a Wi-Fi join, the CLI reads the device ID and rechecks it after confirmation. After the join request, it checks the original address first. At the operator's request it can run a fresh discovery or check a manually entered address. Only a unique verified discovery match can suggest an address. The final check reads identity again and requires client mode and the requested SSID. See [recovery steps](../README.md#recover-access) if the bridge moves to another network or [mDNS](https://www.rfc-editor.org/rfc/rfc6762) cannot cross a network boundary.
 
 ### Implementation trade-offs and follow-up tests
 
-Use [python-zeroconf's async browser](https://python-zeroconf.readthedocs.io/en/latest/api.html) for [DNS-SD](https://www.rfc-editor.org/rfc/rfc6763) across platforms. The tested version requires Python 3.11+ and adds `ifaddr`. Keep discovery dependencies out of the base client and load them only for discovery. Bound resolution and close browsers and sockets on cancellation.
+GridNet uses [python-zeroconf's async browser](https://python-zeroconf.readthedocs.io/en/latest/api.html) for [DNS-SD](https://www.rfc-editor.org/rfc/rfc6763) across platforms. The tested version requires Python 3.11+ and adds `ifaddr`. The base install excludes discovery dependencies. The CLI loads them only for discovery.
 
-Test duplicate names, repeated announcements, stale addresses reassigned to a different unit, same ID at a new address, missing identity, cancellation, blocked multicast and non-interactive output with fixtures. Verify interface selection and multicast permissions separately on macOS, Linux and Windows. Confirm AP behavior and a real IP change only in a separately authorized, recoverable setup.
+The [discovery tests](../tests/test_discovery.py) cover filtering, duplicate identities, address changes, deadlines and cancellation. Physical discovery on Linux and Windows remains untested. Confirm AP behavior and a real IP change only in a separately authorized, recoverable setup.
 
 ## History (read-only, deferred)
 

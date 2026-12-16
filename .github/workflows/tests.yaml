@@ -39,14 +39,15 @@ jobs:
       - name: 🚀 Run pytest
         run: uv run pytest --cov src tests
       - name: 🏗 Build package
-        if: matrix.python == env.DEFAULT_PYTHON
         run: uv build --no-sources
       - name: Test wheel with and without the CLI extra
-        if: matrix.python == env.DEFAULT_PYTHON
+        env:
+          UV_PYTHON: ${{ matrix.python }}
         run: |
+          examples="$PWD/examples"
           wheel=$(realpath dist/*.whl)
           cd "$RUNNER_TEMP"
-          uv venv base
+          uv venv --python "$UV_PYTHON" base
           uv pip install --python base/bin/python "$wheel"
           base/bin/python - <<'PY'
           import gridnet
@@ -55,9 +56,23 @@ jobs:
           PY
           if base/bin/gridnet --help 2>hint; then exit 1; fi
           grep -F 'gridnet[cli]' hint
-          uv venv cli
+          base/bin/python "$examples/device.py" --help
+          base/bin/python "$examples/smartbridge.py" --help
+          uv venv --python "$UV_PYTHON" cli
           uv pip install --python cli/bin/python "${wheel}[cli]"
           cli/bin/gridnet --help
+          for command in discover info validate meter phases live wifi diagnose reboot; do
+            cli/bin/gridnet "$command" --help
+          done
+          cli/bin/gridnet meter info --help
+          for command in status scan connect disconnect wps; do
+            cli/bin/gridnet wifi "$command" --help
+          done
+          code=0
+          cli/bin/gridnet --host 192.0.2.1 --json live --count 1 --interval 1 >out 2>err || code=$?
+          test "$code" = 2
+          test ! -s out
+          cli/bin/python -c 'import json, sys; assert json.load(sys.stdin)["error"]["code"] == 2' <err
           cli/bin/python -c 'from gridnet.discovery import discover'
           cli/bin/gridnet --json --version |
             cli/bin/python -c 'import json, sys; assert json.load(sys.stdin)["version"]'

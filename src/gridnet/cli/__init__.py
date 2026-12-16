@@ -4,6 +4,15 @@ import json
 import sys
 
 
+class OperationError(Exception):
+    """A safe, user-facing explanation of a refused or unverified operation."""
+
+
+def terminal() -> bool:
+    """Check all streams used for prompts and warnings."""
+    return all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr))
+
+
 def diagnostic(code: int, message: str, *, as_json: bool) -> int:
     """Keep diagnostics off stdout, including before Typer is installed."""
     if as_json:

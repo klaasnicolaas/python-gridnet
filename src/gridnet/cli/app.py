@@ -17,6 +17,7 @@ from rich.table import Table
 from rich.text import Text
 
 from gridnet import (
+    Device,
     GridNet,
     GridNetAPIError,
     GridNetAuthenticationError,
@@ -29,9 +30,9 @@ from gridnet import (
 )
 from gridnet.gridnet import VERSION
 
-from . import diagnostic
+from . import OperationError, diagnostic, terminal
 from .live import Monitor, stream
-from .wifi import WifiError, wifi
+from .wifi import wifi
 
 app = typer.Typer(add_completion=False, pretty_exceptions_enable=False)
 app.add_typer(wifi, name="wifi")
@@ -166,6 +167,102 @@ def validate(ctx: typer.Context) -> None:
             **_totals(result.smartbridge),
         }
     )
+
+
+def _check_error(error: GridNetError) -> str:
+    """Map failures to fixed labels without copying device or transport details."""
+    for cls, label in (
+        (GridNetAuthenticationError, "authentication_required"),
+        (GridNetConnectionError, "unreachable"),
+        (GridNetUnsupportedEndpointError, "unsupported"),
+        (GridNetUnavailableError, "unavailable"),
+        (GridNetInvalidResponseError, "invalid_response"),
+    ):
+        if isinstance(error, cls):
+            return label
+    return "rejected"
+
+
+async def _bridge(client: GridNet) -> Device:
+    """Check the target before sending a diagnostic or reboot POST."""
+    device = await client.device()
+    if device.manufacturer.strip().casefold() != "net2grid":
+        msg = "Unexpected device manufacturer"
+        raise GridNetInvalidResponseError(msg)
+    return device
+
+
+async def _diagnose(client: GridNet) -> dict[str, object]:
+    """Only ask an identified bridge to perform the internet test."""
+    checks: dict[str, object] = {"measurements": "skipped", "internet": "skipped"}
+    try:
+        await _bridge(client)
+    except GridNetError as error:
+        return {"bridge": _check_error(error), **checks}
+    try:
+        await client.smartbridge()
+    except GridNetError as error:
+        checks["measurements"] = _check_error(error)
+    else:
+        checks["measurements"] = "accessible"
+    try:
+        checks["internet"] = await client.wlan_ping()
+    except GridNetError as error:
+        checks["internet"] = _check_error(error)
+    return {"bridge": "reachable", **checks}
+
+
+@app.command()
+def diagnose(ctx: typer.Context) -> None:
+    """Check LAN access, measurements and the bridge's internet connection."""
+    settings: Settings = ctx.obj
+    checks = asyncio.run(settings.request(_diagnose))
+    settings.display(checks)
+    if checks["measurements"] != "accessible" or checks["internet"] != "passed":
+        raise typer.Exit(1)
+
+
+@app.command()
+def reboot(ctx: typer.Context) -> None:
+    """Request a reboot after interactive confirmation. Access will be interrupted."""
+    settings: Settings = ctx.obj
+    if settings.as_json or not terminal():
+        msg = "Reboot requires an interactive terminal without --json."
+        raise OperationError(msg)
+    device = asyncio.run(settings.request(_bridge))
+    typer.confirm(
+        f"Reboot {device.model!r} at {settings.host}? "
+        "This will temporarily interrupt access and measurements. Continue",
+        abort=True,
+    )
+
+    async def send(client: GridNet) -> None:
+        if (await _bridge(client)).n2g_id != device.n2g_id:
+            msg = "The target bridge changed. No reboot requested."
+            raise OperationError(msg)
+        try:
+            await client.reboot()
+        except (GridNetConnectionError, GridNetInvalidResponseError):
+            msg = "Reboot outcome unknown. Run validate before retrying."
+            raise OperationError(msg) from None
+
+    asyncio.run(settings.request(send))
+    typer.echo(
+        "Reboot request accepted. Completion unverified. Checking access in 5 seconds."
+    )
+
+    async def check(client: GridNet) -> None:
+        await asyncio.sleep(5)
+        try:
+            same = (await _bridge(client)).n2g_id == device.n2g_id
+        except GridNetError:
+            same = False
+        if not same:
+            msg = "Could not verify the same bridge. Run validate later."
+            raise OperationError(msg)
+
+    asyncio.run(settings.request(check))
+    typer.echo("The same bridge is reachable.")
 
 
 def _time(timestamp: int | None) -> str:
@@ -342,7 +439,7 @@ def run(args: list[str]) -> int:
     as_json = "--json" in args
     try:
         code = app(args=args, prog_name="gridnet", standalone_mode=False)
-    except WifiError as error:
+    except OperationError as error:
         return diagnostic(1, str(error), as_json=as_json)
     except typer.TyperException:
         return diagnostic(
@@ -361,4 +458,4 @@ def run(args: list[str]) -> int:
         code = 130
     if code == 130:
         return diagnostic(130, "Cancelled.", as_json=as_json)
-    return 0
+    return code or 0

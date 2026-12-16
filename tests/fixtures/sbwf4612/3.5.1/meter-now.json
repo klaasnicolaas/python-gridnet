@@ -1,0 +1,26 @@
+{
+  "status": "ok",
+  "elec": {
+    "power": {
+      "now": {
+        "value": 330,
+        "unit": "W",
+        "time": 1700000000
+      }
+    },
+    "import": {
+      "now": {
+        "value": 1234567,
+        "unit": "Wh",
+        "time": 1700000000
+      }
+    },
+    "export": {
+      "now": {
+        "value": 0,
+        "unit": "Wh",
+        "time": 1700000000
+      }
+    }
+  }
+}

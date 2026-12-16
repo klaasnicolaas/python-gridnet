@@ -66,7 +66,7 @@ Replace the example address with the bridge's hostname or IP address, without a 
 
 ### Find a SmartBridge
 
-Run `gridnet discover` on the same LAN as your bridge. Choose an address from the results and run `gridnet --host ADDRESS validate` to check measurement access. Discovery never selects a device or changes its settings. Commands with an explicit host do not browse.
+Run `gridnet discover` on the same LAN as your bridge. Choose an address from the results and run `gridnet --host ADDRESS validate` to check measurement access. Discovery never selects a device or changes its settings. Commands with an explicit host only browse if you request discovery after a Wi-Fi change.
 
 ```bash
 gridnet --timeout 6 --json discover
@@ -95,7 +95,7 @@ Python callers with `gridnet[cli]` installed can use `from gridnet.discovery imp
 | `meter info` | `/meter/info` | Electricity and gas status and the device-reported time |
 | `phases` | `/meter/elec/phase` | Power, current and voltage with the original units and times for each reported phase |
 
-Each route is read once per command. Both formats omit the device ID, batch and meter serial numbers. Tables show UTC times and use `—` for missing data. JSON uses Unix seconds and `null`. A measured zero stays zero. Missing required meter readings return exit code 6.
+The read commands above fetch each route once per command. Both formats omit the device ID, batch and meter serial numbers. Tables show UTC times and use `—` for missing data. JSON uses Unix seconds and `null`. A measured zero stays zero. Missing required meter readings return exit code 6.
 
 With `--json`, commands never prompt. Success writes one JSON object to stdout. For example, `validate` returns:
 
@@ -118,7 +118,7 @@ The `meter` command returns `power_w`, `import_kwh`, `export_kwh` and their resp
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | CLI dependencies missing or other GridNet failure |
+| 1 | Missing CLI dependencies, refused or unverified Wi-Fi change, or other GridNet failure |
 | 2 | Invalid command or arguments |
 | 3 | LAN authentication required |
 | 4 | Connection failure or timeout |
@@ -127,6 +127,16 @@ The `meter` command returns `power_w`, `import_kwh`, `export_kwh` and their resp
 | 7 | Invalid response |
 | 8 | Other API error |
 | 130 | Interrupted |
+
+### Wi-Fi
+
+Run `gridnet --host ADDRESS wifi status` for the bridge's current mode, network names, IP address and raw join status. Use `gridnet --host ADDRESS wifi scan` to ask the bridge to list nearby networks, signal strength and encryption. Both support `--json`. Their output can contain private network names and addresses.
+
+On a trusted network, run `gridnet --host ADDRESS wifi connect`. Choose a numbered result or enter 0 to type a network name. Duplicate names are listed separately, but the bridge selects the radio by SSID. For a hidden network or to skip scanning, use `wifi connect --ssid "Network name"`.
+
+Check the bridge and SSID before confirming. The password prompt hides input and accepts an empty password for an open network. The bridge receives credentials over **unencrypted local HTTP**. Changes require an interactive terminal and cannot run with `--json`. Use `wifi disconnect` to return to access point mode or `wifi wps` to start pairing. Both require confirmation.
+
+An [accepted join](https://docs.net2grid.com/lan-api/wlan/wlan-join) starts an attempt. The CLI checks the original address once. If needed, join the target network on your computer, then type `discover` at the address prompt or enter an address from your router for one more check. Discovery suggests an address only for a unique identity match. Verification requires the same device ID, client mode and the exact SSID. A lost response never triggers a second write. If verification fails, check `wifi status`. If the bridge returned to access point mode, connect to its access point and use its address to try again.
 
 ## Usage
 

@@ -30,8 +30,10 @@ from gridnet import (
 from gridnet.gridnet import VERSION
 
 from . import diagnostic
+from .wifi import WifiError, wifi
 
 app = typer.Typer(add_completion=False, pretty_exceptions_enable=False)
+app.add_typer(wifi, name="wifi")
 
 _ERRORS = {
     GridNetAuthenticationError: (
@@ -136,7 +138,7 @@ def options(
         bool, typer.Option("--version", help="Show the installed version.")
     ] = False,
 ) -> None:
-    """Read a NET2GRID SmartBridge on the local network."""
+    """Manage a NET2GRID SmartBridge on the local network."""
     if not math.isfinite(timeout) or timeout <= 0:
         msg = "Timeout must be finite and positive."
         raise typer.BadParameter(msg)
@@ -314,6 +316,8 @@ def run(args: list[str]) -> int:
     as_json = "--json" in args
     try:
         code = app(args=args, prog_name="gridnet", standalone_mode=False)
+    except WifiError as error:
+        return diagnostic(1, str(error), as_json=as_json)
     except typer.TyperException:
         return diagnostic(
             2,

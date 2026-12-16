@@ -5,6 +5,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from .exceptions import GridNetInvalidResponseError, GridNetUnavailableError
+
+
+def _reading(elec: dict[str, Any], name: str) -> int:
+    """Distinguish a missing sample from a malformed electrical reading."""
+    value = elec.get(name, {}).get("now", {}).get("value")
+    if value is None:
+        msg = f"Current {name} reading unavailable"
+        raise GridNetUnavailableError(msg)
+    if type(value) is not int:
+        msg = f"Invalid {name} reading"
+        raise GridNetInvalidResponseError(msg)
+    return value
+
 
 @dataclass
 class SmartBridge:
@@ -27,27 +41,11 @@ class SmartBridge:
             A SmartBridge object.
 
         """
-        data = data["elec"]
-
-        def convert(value: float) -> float:
-            """Convert the unit of measurement.
-
-            Args:
-            ----
-                value: input value.
-
-            Returns:
-            -------
-                Value in kWh rounded with 1 decimal.
-
-            """
-            value = value / 1000
-            return float(round(value, 1))
-
+        elec = data["elec"]
         return SmartBridge(
-            power_flow=data["power"]["now"].get("value"),
-            energy_consumption_total=convert(data["import"]["now"].get("value")),
-            energy_production_total=convert(data["export"]["now"].get("value")),
+            power_flow=_reading(elec, "power"),
+            energy_consumption_total=round(_reading(elec, "import") / 1000, 1),
+            energy_production_total=round(_reading(elec, "export") / 1000, 1),
         )
 
 
@@ -75,11 +73,28 @@ class Device:
             A Device object.
 
         """
+        for key in ("id", "model", "fw", "mf"):
+            if not isinstance(data[key], str) or not data[key].strip():
+                msg = f"Invalid device field: {key}"
+                raise GridNetInvalidResponseError(msg)
+        batch = data.get("batch", "")
+        if type(data["hw"]) is not int or not isinstance(batch, str):
+            msg = "Invalid device hardware or batch"
+            raise GridNetInvalidResponseError(msg)
+
         return Device(
             n2g_id=data["id"],
             model=data["model"],
-            batch=data["batch"],
+            batch=batch,
             firmware=data["fw"],
             hardware=data["hw"],
             manufacturer=data["mf"],
         )
+
+
+@dataclass(frozen=True)
+class ValidationResult:
+    """Device identity and first readings from a successful LAN check."""
+
+    device: Device
+    smartbridge: SmartBridge

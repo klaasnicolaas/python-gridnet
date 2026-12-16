@@ -19,7 +19,7 @@ Each live electrical reading has its own integer `value`, string `unit` and inte
 
 ### Model evidence
 
-- **SBWF3102 1.6.16, hardware 1** — existing [identity](../tests/fixtures/device.json) and [readings](../tests/fixtures/smartbridge.json) fixtures. Same identity fields and live electrical structure as the tested 4612. The 3102 additionally has power min/max (including negative power) and an empty gas object. Neither appeared on the 4612. Both devices include `batch`, which [Device.from_dict](../src/gridnet/models.py) requires but the vendor schema omits. Keep the public field and account for its possible absence during validation. No evidence here for optional reads on the 3102.
+- **SBWF3102 1.6.16, hardware 1** — existing [identity](../tests/fixtures/device.json) and [readings](../tests/fixtures/smartbridge.json) fixtures. Same identity fields and live electrical structure as the tested 4612. The 3102 additionally has power min/max (including negative power) and an empty gas object. Neither appeared on the 4612. Both devices include `batch`, which the vendor schema omits. [Device.from_dict](../src/gridnet/models.py) defaults it to an empty string. No evidence here for optional reads on the 3102.
 - **SBWF4602 and SBWF4612** — the [4602](https://release-notes.net2grid.com/announcements/sbwf4602-release-notes-v2-30-3) and [4612](https://release-notes.net2grid.com/announcements/sbwf4612-release-notes-v2-30-3) v2.30.3 notes describe meter-dependent phase data including a total. The schema lists L1–L3. Only the 4612 above was tested. Verify the next unit's actual model and firmware via `/info` before extending coverage. Gas and multi-phase samples remain open.
 
 ## History (read-only, deferred)
@@ -44,7 +44,7 @@ Before exposing the other history routes, verify the start epoch, sample order, 
 - A public `/info` success alone cannot establish access. Check identity and read `/meter/now` without credentials. A 401 on a meter route indicates authentication is required. Report that this client needs LAN authentication disabled. Never change device settings. The [iONA report](https://github.com/klaasnicolaas/python-gridnet/issues/81) is historical evidence only.
 - The guide lists 503 for temporary unavailability, including insufficient history. Leave the cause open unless the body explains it. A recognized response with missing measurements can still establish endpoint access. Preserve absent values.
 - The guide specifies no universal unknown-route response. An explicit missing-route response on a confirmed bridge applies to that operation only. A 403 alone is ambiguous. Keep unexpected JSON or HTML separate from transport failures such as timeouts. Neither establishes lack of support.
-- A missing required route prevents validation. Optional reads never gate validation. Surface authentication errors even for explicitly requested optional reads. These are handling decisions for [#1442](https://github.com/klaasnicolaas/python-gridnet/issues/1442) and [#1443](https://github.com/klaasnicolaas/python-gridnet/issues/1443). No 401 or 503 was observed on the tested unit.
+- A missing required route prevents validation. Optional reads never gate validation. Surface authentication errors even for explicitly requested optional reads. See [validation and error handling](../README.md#validating-access). No 401 or 503 was observed on the tested unit.
 
 ## Excluded operations (documentation only)
 

@@ -49,15 +49,20 @@ async def main():
     async with GridNet(
         host="127.0.0.1",
     ) as client:
-        device = await client.device()
-        smartbridge = await client.smartbridge()
-        print(device)
-        print(smartbridge)
+        result = await client.validate()
+        print(result.device)
+        print(result.smartbridge)
 
 
 if __name__ == "__main__":
     asyncio.run(main())
 ```
+
+### Validating access
+
+`await client.validate()` reads `/info` followed by `/meter/now` once each. It returns a `ValidationResult` containing the `Device` and first `SmartBridge` reading. It skips optional endpoints. A successful check confirms access at that moment. Later calls to `device()` or `smartbridge()` make fresh requests and can still fail.
+
+Both validation and ordinary reads check the identity fields and expect integer readings in W and Wh. If the device omits `batch`, `Device.batch` is an empty string. Missing measurements are distinct from a measured zero.
 
 ### Handling errors
 
@@ -68,7 +73,7 @@ Catch `GridNetError` to handle all client failures. Earlier versions reported HT
 | `GridNetAuthenticationError` | HTTP 401 on any request, even after earlier successful reads. This client requires LAN authentication to be disabled. Contact your device provider for assistance. |
 | `GridNetConnectionError` | Transport failure or timeout, including while reading the response body. |
 | `GridNetUnsupportedEndpointError` | HTTP 404 or 405 for the requested path or method. |
-| `GridNetUnavailableError` | HTTP 503. The device cannot currently provide the requested service or data. |
+| `GridNetUnavailableError` | HTTP 503 or a missing current power, import or export value in the electrical data. Retry later. |
 | `GridNetAPIError` | Other HTTP failures, including 403, or a top-level API status other than `ok`. This also catches the unsupported endpoint and unavailable errors above. |
 | `GridNetInvalidResponseError` | Invalid JSON, a non-object response or data that the requested model cannot parse. |
 

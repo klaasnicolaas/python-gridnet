@@ -21,7 +21,7 @@ from .exceptions import (
     GridNetUnavailableError,
     GridNetUnsupportedEndpointError,
 )
-from .models import Device, SmartBridge
+from .models import Device, SmartBridge, ValidationResult
 
 VERSION = metadata.version("gridnet")
 
@@ -123,6 +123,11 @@ class GridNet:
             msg = f"Device reported a failure for {uri}"
             raise GridNetAPIError(msg)
         return payload
+
+    async def validate(self) -> ValidationResult:
+        """Read identity and current measurements once, in that order."""
+        device = await self.device()
+        return ValidationResult(device=device, smartbridge=await self.smartbridge())
 
     async def device(self) -> Device:
         """Get the latest values from the device.

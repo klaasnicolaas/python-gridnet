@@ -30,6 +30,7 @@ from gridnet import (
 from gridnet.gridnet import VERSION
 
 from . import diagnostic
+from .live import Monitor, stream
 from .wifi import WifiError, wifi
 
 app = typer.Typer(add_completion=False, pretty_exceptions_enable=False)
@@ -245,6 +246,31 @@ def meter_info(ctx: typer.Context) -> None:
             "gas": status.gas.status if status.gas else None,
             "time": status.time,
         }
+    )
+
+
+@app.command()
+def live(
+    ctx: typer.Context,
+    interval: Annotated[
+        int,
+        typer.Option(min=2, help="Seconds between completed reads and the next poll."),
+    ] = 5,
+    count: Annotated[
+        int | None, typer.Option(min=1, help="Stop after this many cycles.")
+    ] = None,
+    *,
+    phases: Annotated[
+        bool, typer.Option("--phases", help="Include per-phase readings.")
+    ] = False,
+) -> None:
+    """Monitor current measurements until Ctrl+C. Use --json for JSON Lines."""
+    settings: Settings = ctx.obj
+    monitor = Monitor(interval, "pending" if phases else "off")
+    asyncio.run(
+        settings.request(
+            lambda client: stream(client, monitor, count, as_json=settings.as_json)
+        )
     )
 
 

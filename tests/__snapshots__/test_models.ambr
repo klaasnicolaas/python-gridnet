@@ -1,12 +1,12 @@
 # serializer version: 1
 # name: test_device
   Device(
-    batch='SBP-HMX-210318',
+    batch='REDACTED',
     firmware='1.6.16',
     hardware=1,
     manufacturer='NET2GRID',
     model='SBWF3102',
-    n2g_id='84df:0c11:9999:3795',
+    n2g_id='0000:0000:0000:0002',
   )
 # ---
 # name: test_smartbridge

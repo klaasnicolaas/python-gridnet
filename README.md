@@ -26,7 +26,7 @@ GridNet is an asynchronous Python client for reading a NET2GRID SmartBridge over
 
 ## Before you connect
 
-Use Python 3.13 or later and the local IP address or hostname of your SmartBridge. **LAN authentication must be disabled for GridNet to read measurements.** Providers can configure otherwise identical devices differently. The client does not log in to the cloud, accept or renew LAN tokens, or change device settings.
+Use Python 3.13 or later and the local IP address or hostname of your SmartBridge. **LAN authentication must be disabled for GridNet to read measurements.** Providers can configure otherwise identical devices differently. GridNet does not log in to the cloud, accept or renew LAN tokens, or change authentication settings. Wi-Fi changes and reboot have separate commands.
 
 ## Supported SmartBridges
 
@@ -35,9 +35,9 @@ Use Python 3.13 or later and the local IP address or hostname of your SmartBridg
 | Model | Firmware | Verified methods and limits |
 | --- | --- | --- |
 | SBWF3102 | 1.6.16 | Stored responses cover `device()`, `smartbridge()` and `validate()`. Meter status and phase measurements remain unverified. |
-| SBWF4612 | 3.5.1 | All five meter and identity methods worked on one device. It reported electricity, zero export and L1. Gas and multiple phases have only been simulated. |
+| SBWF4612 | 3.5.1 | One device provided identity, meter readings, Wi-Fi status and live L1 measurements. Discovery worked on macOS. Gas and multiple phases have only been simulated. |
 
-See the [hardware compatibility matrix](https://github.com/klaasnicolaas/python-gridnet/blob/main/docs/lan-api.md#hardware-compatibility) for the corresponding endpoints and test evidence.
+See the [hardware compatibility matrix](https://github.com/klaasnicolaas/python-gridnet/blob/main/docs/lan-api.md#hardware-compatibility) for the corresponding endpoints and [CLI checks](https://github.com/klaasnicolaas/python-gridnet/blob/main/docs/lan-api.md#cli-verification).
 
 ## Installation
 
@@ -173,9 +173,28 @@ On a trusted network, run `gridnet --host ADDRESS wifi connect`. Choose a number
 
 Check the bridge and SSID before confirming. The password prompt hides input and accepts an empty password for an open network. The bridge receives credentials over **unencrypted local HTTP**. Changes require an interactive terminal and cannot run with `--json`. Use `wifi disconnect` to return to access point mode or `wifi wps` to start pairing. Both require confirmation.
 
-An [accepted join](https://docs.net2grid.com/lan-api/wlan/wlan-join) starts an attempt. The CLI checks the original address once. If needed, join the target network on your computer, then type `discover` at the address prompt or enter an address from your router for one more check. Discovery suggests an address only for a unique identity match. Verification requires the same device ID, client mode and the exact SSID. A lost response never triggers a second write. If verification fails, check `wifi status`. If the bridge returned to access point mode, connect to its access point and use its address to try again.
+An [accepted join](https://docs.net2grid.com/lan-api/wlan/wlan-join) starts an attempt. The CLI checks the original address once. Verification requires the same device ID, client mode and the exact SSID. A lost response never triggers a second write.
+
+### Recover access
+
+| What happened | What to do |
+| --- | --- |
+| The address changed | Join the target network on your computer. At the address prompt, type `discover` or enter the bridge address from your router. Discovery suggests an address only for a unique identity match. Confirm the address for one more check. |
+| The join is unverified | Run `gridnet --host ADDRESS wifi status` and check the mode and network name before retrying. The old address may now belong to another device. |
+| The bridge returned to access point mode | Connect your computer to the bridge's access point using the setup instructions for your model. Use its local address for `wifi status`, then `wifi connect`. Rejoin the target network on your computer before verifying. |
+| The bridge is unreachable | Check power, the router's lease list and whether your computer can reach the same LAN. Guest isolation or a VPN can interfere. Try `gridnet --host ADDRESS info` first, then `validate`. After a reboot, allow time for the bridge to reconnect. |
+| The bridge responds but measurements fail | Run `gridnet --host ADDRESS diagnose`. For `authentication_required`, [contact your provider](#troubleshooting-lan-authentication). For `unavailable`, check the meter connection and try again later. |
+
+Before sharing command output, remove addresses, network names and any identifiers. Never share Wi-Fi credentials or raw WLAN responses.
 
 ## Usage
+
+From a source checkout, run either read-only example with the bridge address. Neither example requires a device ID or credentials.
+
+```bash
+uv run python examples/device.py 192.0.2.1
+uv run python examples/smartbridge.py 192.0.2.1
+```
 
 Replace `192.0.2.1` with the local address of your SmartBridge.
 

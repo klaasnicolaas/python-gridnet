@@ -35,7 +35,7 @@ Use Python 3.13 or later and the local IP address or hostname of your SmartBridg
 | Model | Firmware | Verified methods and limits |
 | --- | --- | --- |
 | SBWF3102 | 1.6.16 | Stored responses cover `device()`, `smartbridge()` and `validate()`. Meter status and phase measurements remain unverified. |
-| SBWF4612 | 3.5.1 | All five methods worked on one device. It reported electricity, zero export and L1. Gas and multiple phases have only been simulated. |
+| SBWF4612 | 3.5.1 | All five meter and identity methods worked on one device. It reported electricity, zero export and L1. Gas and multiple phases have only been simulated. |
 
 See the [hardware compatibility matrix](https://github.com/klaasnicolaas/python-gridnet/blob/main/docs/lan-api.md#hardware-compatibility) for the corresponding endpoints and test evidence.
 
@@ -136,6 +136,22 @@ for name, phase in (await client.phases()).items():
 - `phases()` calls `/meter/elec/phase` and returns a dictionary of reported phase names (`L1`, `L2`, `L3`) to `Phase` objects. Each `power`, `current` and `voltage` is a `Measurement` or `None`. Each sample retains its own Unix timestamp in seconds, integer value and unit without scaling or rounding. Zero and negative power are preserved.
 
 Read the unit from each sample. For example, the tested SBWF4612 reported current in mA, power in W and voltage in V.
+
+## Wi-Fi management
+
+Use these async methods on a connected `GridNet` client. The bridge uses **unencrypted HTTP**. Send a Wi-Fi key only over a trusted network. Keep credentials out of source code, logs and command arguments.
+
+| Call | Result |
+| --- | --- |
+| `await client.wlan_info()` | A `WLANInfo` with the reported mode, AP and client SSIDs, raw join status code and IP address. Missing fields are `None`. The client discards the AP key. |
+| `await client.wlan_scan()` | A list of `AccessPoint` objects. Each has an SSID, RSSI and encryption flag. Missing signal or encryption information is `None`. Duplicate names and empty SSIDs are preserved. |
+| `await client.wlan_join(ssid, key)` | Request connection to the specified network. |
+| `await client.wlan_leave()` | Request disconnection and a return to access point mode. |
+| `await client.wlan_wps()` | Request WPS pairing. |
+
+The last three calls return `None` on acceptance. **A join can still fail after acceptance.** Check the same bridge at its new address with `device()` and `wlan_info()` and verify the target SSID. If the join fails, the bridge may return to access point mode. A connection loss leaves the result unknown. Check the device before retrying.
+
+The client does not retry changes or follow WLAN redirects. The same [error handling](#handling-errors) applies to WLAN and meter requests. Support for meter readings alone does not establish access to network changes.
 
 ## Contributing
 

@@ -1,0 +1,7 @@
+{
+  "APList": [
+    {"ssid": "Example", "rssi": -45, "encryption": true},
+    {"ssid": "Example", "rssi": -67, "encryption": false},
+    {"ssid": ""}
+  ]
+}

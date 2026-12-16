@@ -2,22 +2,24 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .exceptions import GridNetInvalidResponseError, GridNetUnavailableError
 
 
-def _reading(elec: dict[str, Any], name: str) -> int:
+def _reading(elec: dict[str, Any], name: str) -> tuple[int, int | None]:
     """Distinguish a missing sample from a malformed electrical reading."""
-    value = elec.get(name, {}).get("now", {}).get("value")
+    sample = elec.get(name, {}).get("now", {})
+    value = sample.get("value")
     if value is None:
         msg = f"Current {name} reading unavailable"
         raise GridNetUnavailableError(msg)
     if type(value) is not int:
         msg = f"Invalid {name} reading"
         raise GridNetInvalidResponseError(msg)
-    return value
+    timestamp = sample.get("time")
+    return value, timestamp if type(timestamp) is int else None
 
 
 @dataclass
@@ -27,6 +29,11 @@ class SmartBridge:
     power_flow: int
     energy_consumption_total: float
     energy_production_total: float
+
+    # Keep positional construction and equality based on the original readings.
+    power_time: int | None = field(default=None, kw_only=True, compare=False)
+    import_time: int | None = field(default=None, kw_only=True, compare=False)
+    export_time: int | None = field(default=None, kw_only=True, compare=False)
 
     @staticmethod
     def from_dict(data: dict[str, Any]) -> SmartBridge:
@@ -42,10 +49,16 @@ class SmartBridge:
 
         """
         elec = data["elec"]
+        power, power_time = _reading(elec, "power")
+        imported, import_time = _reading(elec, "import")
+        exported, export_time = _reading(elec, "export")
         return SmartBridge(
-            power_flow=_reading(elec, "power"),
-            energy_consumption_total=round(_reading(elec, "import") / 1000, 1),
-            energy_production_total=round(_reading(elec, "export") / 1000, 1),
+            power_flow=power,
+            energy_consumption_total=round(imported / 1000, 1),
+            energy_production_total=round(exported / 1000, 1),
+            power_time=power_time,
+            import_time=import_time,
+            export_time=export_time,
         )
 
 

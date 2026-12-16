@@ -13,6 +13,9 @@
   SmartBridge(
     energy_consumption_total=17762.1,
     energy_production_total=21214.6,
+    export_time=1634749148,
+    import_time=1634749148,
     power_flow=338,
+    power_time=1634749148,
   )
 # ---

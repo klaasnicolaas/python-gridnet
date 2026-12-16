@@ -41,6 +41,25 @@ jobs:
       - name: 🏗 Build package
         if: matrix.python == env.DEFAULT_PYTHON
         run: uv build --no-sources
+      - name: Test wheel with and without the CLI extra
+        if: matrix.python == env.DEFAULT_PYTHON
+        run: |
+          wheel=$(realpath dist/*.whl)
+          cd "$RUNNER_TEMP"
+          uv venv base
+          uv pip install --python base/bin/python "$wheel"
+          base/bin/python - <<'PY'
+          import gridnet
+          from importlib.util import find_spec
+          assert not find_spec("typer") and not find_spec("rich")
+          PY
+          if base/bin/gridnet --help 2>hint; then exit 1; fi
+          grep -F 'gridnet[cli]' hint
+          uv venv cli
+          uv pip install --python cli/bin/python "${wheel}[cli]"
+          cli/bin/gridnet --help
+          cli/bin/gridnet --json --version |
+            cli/bin/python -c 'import json, sys; assert json.load(sys.stdin)["version"]'
       - name: ⬆️ Upload coverage artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

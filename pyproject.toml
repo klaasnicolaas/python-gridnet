@@ -25,6 +25,12 @@ dependencies = [
   "yarl>=1.6.0"
 ]
 
+[project.optional-dependencies]
+cli = ["typer>=0.29.4", "rich>=13"]
+
+[project.scripts]
+gridnet = "gridnet.cli:main"
+
 [project.urls]
 homepage = "https://github.com/klaasnicolaas/python-gridnet"
 repository = "https://github.com/klaasnicolaas/python-gridnet"
@@ -43,6 +49,8 @@ dev = [
   "pytest==9.2.0",
   "pytest-asyncio==1.5.0",
   "pytest-cov==7.1.0",
+  "rich",
+  "typer",
   "ruff==0.17.7",
   "syrupy==7.0.4",
   "ty==1.4.0",

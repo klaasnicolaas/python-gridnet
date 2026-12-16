@@ -60,7 +60,7 @@ if __name__ == "__main__":
 
 ### Validating access
 
-`await client.validate()` reads `/info` followed by `/meter/now` once each. It returns a `ValidationResult` containing the `Device` and first `SmartBridge` reading. It skips optional endpoints. A successful check confirms access at that moment. Later calls to `device()` or `smartbridge()` make fresh requests and can still fail.
+`await client.validate()` reads `/info` followed by `/meter/now` once each. It returns a `ValidationResult` containing the `Device` and first `SmartBridge` reading. A successful check confirms access at that moment. Later calls to `device()` or `smartbridge()` make fresh requests and can still fail.
 
 Both validation and ordinary reads check the identity fields and expect integer readings in W and Wh. If the device omits `batch`, `Device.batch` is an empty string. Missing measurements are distinct from a measured zero.
 
@@ -97,6 +97,27 @@ tariff together.
 - Power Flow (W)
 - Energy Consumption (kWh)
 - Energy Production (kWh)
+
+The existing `smartbridge()` method converts both energy totals from Wh to kWh and rounds to one decimal place.
+
+### Meter status and per-phase measurements
+
+Use `meter_info()` to check the connected meters and `phases()` to read electrical measurements per phase. Each call makes one GET request.
+
+```py
+info = await client.meter_info()
+if info.electricity is not None:
+    print(info.electricity.status, info.time)
+
+for name, phase in (await client.phases()).items():
+    if phase.power is not None:
+        print(name, phase.power.value, phase.power.unit, phase.power.time)
+```
+
+- `meter_info()` calls `/meter/info` and returns a `MeterInfo`. Its `time` is the device-reported status timestamp in Unix seconds. Each of `electricity` and `gas` is a `MeterStatus` or `None` if absent. A `MeterStatus` contains a status string and the `meter_serial` when reported.
+- `phases()` calls `/meter/elec/phase` and returns a dictionary of reported phase names (`L1`, `L2`, `L3`) to `Phase` objects. Each `power`, `current` and `voltage` is a `Measurement` or `None`. Each sample retains its own Unix timestamp in seconds, integer value and unit without scaling or rounding. Zero and negative power are preserved.
+
+On one SBWF4612 running 3.5.1 we observed electricity status and L1 readings in W, mA and V. Gas and multiple phases have only been tested with simulated responses. See the [LAN capability matrix](docs/lan-api.md) for hardware evidence and limitations.
 
 ## Contributing
 

@@ -21,7 +21,7 @@ from .exceptions import (
     GridNetUnavailableError,
     GridNetUnsupportedEndpointError,
 )
-from .models import Device, SmartBridge, ValidationResult
+from .models import Device, MeterInfo, Phase, SmartBridge, ValidationResult
 
 VERSION = metadata.version("gridnet")
 
@@ -158,6 +158,27 @@ class GridNet:
         except (KeyError, TypeError, AttributeError, OverflowError) as exception:
             msg = "Invalid SmartBridge response"
             raise GridNetInvalidResponseError(msg) from exception
+
+    async def meter_info(self) -> MeterInfo:
+        """Read the status of the connected meter interfaces."""
+        return MeterInfo.from_dict(await self._request("meter/info"))
+
+    async def phases(self) -> dict[str, Phase]:
+        """Read available electrical phases keyed by L1, L2 or L3."""
+        data = await self._request("meter/elec/phase")
+        phases = {}
+        for name in ("L1", "L2", "L3"):
+            phase = data.get(name)
+            if phase is None:
+                continue
+            if not isinstance(phase, dict):
+                msg = f"Invalid phase data for {name}"
+                raise GridNetInvalidResponseError(msg)
+            phases[name] = Phase.from_dict(phase)
+        if not phases and "status" not in data:
+            msg = "Unrecognized phase response"
+            raise GridNetInvalidResponseError(msg)
+        return phases
 
     async def close(self) -> None:
         """Close open client session."""

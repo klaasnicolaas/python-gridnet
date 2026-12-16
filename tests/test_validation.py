@@ -43,7 +43,7 @@ async def test_validate(
     model: str,
     expected: SmartBridge,
 ) -> None:
-    """Read each required route once and skip all optional routes."""
+    """Read only /info and /meter/now, once each."""
     for path, fixture in zip(("/info", "/meter/now"), fixtures, strict=True):
         aresponses.add(
             "127.0.0.1", path, "GET", aresponses.Response(text=load_fixtures(fixture))

@@ -1,6 +1,6 @@
 # SmartBridge LAN capabilities
 
-For [#1440](https://github.com/klaasnicolaas/python-gridnet/issues/1440), keep the two existing reads mandatory for validation and add two optional reads in [#1444](https://github.com/klaasnicolaas/python-gridnet/issues/1444). Start with meter status to diagnose missing data, then add phase measurements. Read each independently on demand. Leave history for a separate change once the time windows and missing samples are understood.
+GridNet reads device identity, current measurements, [meter status and per-phase measurements](../README.md#meter-status-and-per-phase-measurements). History remains deferred.
 
 Sources checked 2026-12-16: [NET2GRID LAN guide](https://docs.net2grid.com/integration-guide/lan-api) and Gen2 User LAN API OpenAPI 0.0.3 (linked per operation below). The guide describes protected meter calls. The client in this phase sends no token and only supports meters accessible that way.
 
@@ -8,18 +8,18 @@ Sources checked 2026-12-16: [NET2GRID LAN guide](https://docs.net2grid.com/integ
 
 All four GET requests returned HTTP 200 JSON without credentials on one SBWF4612, firmware 3.5.1, hardware 1. The examples preserve the response shape, units, zero and relative timing. Device ID, batch, meter serial, absolute timestamps and selected readings have been replaced.
 
-| GET path | Decision | SBWF4612 response | Example |
+| GET path | Client method | SBWF4612 response | Example |
 | --- | --- | --- | --- |
-| [/info][info] | Required for identity | `id`, `mf`, `model`, `fw`, integer `hw` and `batch`. No timestamp. | [Identity][sample-info] |
-| [/meter/now][meter-now] | Required for measurement access | `status: ok`, `elec.power.now` (W), `elec.import.now` and `elec.export.now` (Wh). Export was zero. | [Readings][sample-meter-now] |
-| [/meter/info][meter-info] | Optional, first priority | `elec.status`, `elec.meter_serial` and top-level `time`. No `gas` despite the schema marking it required. | [Meter status][sample-meter-info] |
-| [/meter/elec/phase][meter-elec-phase] | Optional, second priority | `status: ok` and only `L1`, with `power` (W), `current` (mA) and `voltage` (V). No total. | [Phase][sample-meter-elec-phase] |
+| [/info][info] | `device()` | `id`, `mf`, `model`, `fw`, integer `hw` and `batch`. No timestamp. | [Identity][sample-info] |
+| [/meter/now][meter-now] | `smartbridge()` | `status: ok`, `elec.power.now` (W), `elec.import.now` and `elec.export.now` (Wh). Export was zero. | [Readings][sample-meter-now] |
+| [/meter/info][meter-info] | `meter_info()` | `elec.status`, `elec.meter_serial` and top-level `time`. No `gas` despite the schema marking it required. | [Meter status][sample-meter-info] |
+| [/meter/elec/phase][meter-elec-phase] | `phases()` | `status: ok` and only `L1`, with `power` (W), `current` (mA) and `voltage` (V). No total. | [Phase][sample-meter-elec-phase] |
 
 Each live electrical reading has its own integer `value`, string `unit` and integer `time` consistent with Unix seconds. Keep the reported unit and timestamp. The phase and aggregate samples were a second apart. Allow missing phases and individual quantities. A missing reading is unknown, while zero and signed power are valid.
 
 ### Model evidence
 
-- **SBWF3102 1.6.16, hardware 1** — existing [identity](../tests/fixtures/device.json) and [readings](../tests/fixtures/smartbridge.json) fixtures. Same identity fields and live electrical structure as the tested 4612. The 3102 additionally has power min/max (including negative power) and an empty gas object. Neither appeared on the 4612. Both devices include `batch`, which the vendor schema omits. [Device.from_dict](../src/gridnet/models.py) defaults it to an empty string. No evidence here for optional reads on the 3102.
+- **SBWF3102 1.6.16, hardware 1** — existing [identity](../tests/fixtures/device.json) and [readings](../tests/fixtures/smartbridge.json) fixtures. Same identity fields and live electrical structure as the tested 4612. The 3102 additionally has power min/max (including negative power) and an empty gas object. Neither appeared on the 4612. Both devices include `batch`, which the vendor schema omits. [Device.from_dict](../src/gridnet/models.py) defaults it to an empty string. Meter status and per-phase measurements remain unverified on the 3102.
 - **SBWF4602 and SBWF4612** — the [4602](https://release-notes.net2grid.com/announcements/sbwf4602-release-notes-v2-30-3) and [4612](https://release-notes.net2grid.com/announcements/sbwf4612-release-notes-v2-30-3) v2.30.3 notes describe meter-dependent phase data including a total. The schema lists L1–L3. Only the 4612 above was tested. Verify the next unit's actual model and firmware via `/info` before extending coverage. Gas and multi-phase samples remain open.
 
 ## History (read-only, deferred)
@@ -44,7 +44,7 @@ Before exposing the other history routes, verify the start epoch, sample order, 
 - A public `/info` success alone cannot establish access. Check identity and read `/meter/now` without credentials. A 401 on a meter route indicates authentication is required. Report that this client needs LAN authentication disabled. Never change device settings. The [iONA report](https://github.com/klaasnicolaas/python-gridnet/issues/81) is historical evidence only.
 - The guide lists 503 for temporary unavailability, including insufficient history. Leave the cause open unless the body explains it. A recognized response with missing measurements can still establish endpoint access. Preserve absent values.
 - The guide specifies no universal unknown-route response. An explicit missing-route response on a confirmed bridge applies to that operation only. A 403 alone is ambiguous. Keep unexpected JSON or HTML separate from transport failures such as timeouts. Neither establishes lack of support.
-- A missing required route prevents validation. Optional reads never gate validation. Surface authentication errors even for explicitly requested optional reads. See [validation and error handling](../README.md#validating-access). No 401 or 503 was observed on the tested unit.
+- `validate()` reads only `/info` and `/meter/now`. All methods report authentication errors through the same request handler. See [validation and error handling](../README.md#validating-access). No 401 or 503 was observed on the tested unit.
 
 ## Excluded operations (documentation only)
 

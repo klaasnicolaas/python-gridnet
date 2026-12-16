@@ -45,6 +45,45 @@ See the [hardware compatibility matrix](https://github.com/klaasnicolaas/python-
 python -m pip install gridnet
 ```
 
+## Command line
+
+Install the CLI extra to use the `gridnet` command. The library alone does not require Typer or Rich.
+
+```bash
+python -m pip install "gridnet[cli]"
+gridnet --help
+gridnet --version
+gridnet --host 192.0.2.1 validate
+gridnet --host 192.0.2.1 --timeout 5 --json validate
+```
+
+Replace the example address with the bridge's hostname or IP address, without a URL scheme or port. Put global options before the command. The timeout defaults to 10 seconds per request. From a source checkout, use `uv run --extra cli gridnet --help`.
+
+`validate` reads device identity and current measurements once each. The terminal table omits device IDs and serial numbers. With `--json`, commands never prompt. Success writes one JSON object to stdout, for example:
+
+```json
+{"model":"SBWF4612","firmware":"3.5.1","power_w":330,"import_kwh":1234.6,"export_kwh":0.0}
+```
+
+`gridnet --json --version` returns a `version` string. Help is always human-readable. Errors leave stdout empty and write diagnostics to stderr. In JSON mode the error code matches the process exit code:
+
+```json
+{"error":{"code":3,"message":"Contact your provider to arrange access with LAN authentication disabled."}}
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | CLI dependencies missing or other GridNet failure |
+| 2 | Invalid command or arguments |
+| 3 | LAN authentication required |
+| 4 | Connection failure or timeout |
+| 5 | Unsupported endpoint |
+| 6 | Service or measurements unavailable |
+| 7 | Invalid response |
+| 8 | Other API error |
+| 130 | Interrupted |
+
 ## Usage
 
 Replace `192.0.2.1` with the local address of your SmartBridge.

@@ -33,9 +33,11 @@ The documented JSON has `status` and `elec.<quantity>` with `interval`, `start_t
 | [/meter/elec/import/day][meter-elec-import-day], [/meter/elec/export/day][meter-elec-export-day] | 24 h, 5 min | Both 288 × 300 s, Wh |
 | [/meter/elec/import/month][meter-elec-import-month], [/meter/elec/export/month][meter-elec-export-month] | 30 days, 1 h | Both 720 × 3,600 s, Wh |
 | [/meter/elec/import/year][meter-elec-import-year] | 12 months, 1 h | 365 × 86,400 s, Wh |
-| [/meter/elec/export/year][meter-elec-export-year] | 12 months, 1 h | Timed out twice. Capability unknown. |
+| [/meter/elec/export/year][meter-elec-export-year] | 12 months, 1 h | Excluded from implementation and hardware checks pending [#1447](https://github.com/klaasnicolaas/python-gridnet/issues/1447). |
 
-Previously working power reads and `/info` also timed out afterwards. The cause is unknown. Verify the start epoch, sample order, count, gap representation, whether energy values are cumulative, and whether the shorter power series reflects retention or data availability before exposing history. No household time series is stored here.
+On two occasions the annual export request timed out and previously working LAN reads stopped responding. The specification allows HTTP 503 for insufficient history or a meter without export support. We received no HTTP status. The cause remains unknown.
+
+Before exposing the other history routes, verify the start epoch, sample order, count, gap representation, whether energy values are cumulative, and whether the shorter power series reflects retention or data availability. No household time series is stored here.
 
 ## Failure handling for validation and ordinary requests
 

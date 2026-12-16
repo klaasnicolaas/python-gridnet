@@ -126,7 +126,7 @@ def options(
         str | None, typer.Option(help="SmartBridge hostname or IP address.")
     ] = None,
     timeout: Annotated[
-        float, typer.Option(help="Timeout in seconds per request.")
+        float, typer.Option(help="Seconds per request or entire discovery run.")
     ] = 10.0,
     *,
     as_json: Annotated[
@@ -269,6 +269,46 @@ def phases(ctx: typer.Context) -> None:
     settings.display({name: asdict(phase) for name, phase in readings.items()}, table)
 
 
+@app.command()
+def discover(
+    ctx: typer.Context,
+    interface: Annotated[
+        str | None, typer.Option(help="Local IPv4 address to browse from.")
+    ] = None,
+) -> None:
+    """Find SmartBridges on the LAN without choosing a target."""
+    from gridnet.discovery import discover as find_bridges  # noqa: PLC0415
+
+    settings: Settings = ctx.obj
+    if settings.host is not None:
+        msg = "Use discover without --host."
+        raise typer.BadParameter(msg)
+    candidates = asyncio.run(
+        find_bridges(timeout=settings.timeout, interface=interface)
+    )
+    table = Table("Address", "Model", "Firmware", "Status")
+    devices = []
+    for item in candidates:
+        devices.append(
+            {
+                "host": item.host,
+                "model": item.model,
+                "firmware": item.firmware,
+                "status": item.status,
+            }
+        )
+        table.add_row(
+            item.host, Text(item.model or "—"), Text(item.firmware or "—"), item.status
+        )
+    if any(item.status == "verified" for item in candidates):
+        table.caption = "Choose a verified address with gridnet --host HOST validate."
+    elif candidates:
+        table.caption = "No unique identity confirmed. Check the bridge first."
+    else:
+        table.caption = "No SmartBridges found. Check the network or use --host."
+    settings.display({"devices": devices}, table)
+
+
 def run(args: list[str]) -> int:
     """Map parser, client and cancellation failures to stable exit codes."""
     as_json = "--json" in args
@@ -277,8 +317,7 @@ def run(args: list[str]) -> int:
     except typer.TyperException:
         return diagnostic(
             2,
-            "Use gridnet --host HOST [--timeout SECONDS] [--json] COMMAND. "
-            "See gridnet --help.",
+            "Use gridnet discover or gridnet --host HOST COMMAND. See gridnet --help.",
             as_json=as_json,
         )
     except GridNetError as error:

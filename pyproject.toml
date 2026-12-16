@@ -26,7 +26,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-cli = ["typer>=0.29.4", "rich>=13"]
+cli = ["typer>=0.29.4", "rich>=13", "zeroconf>=0.154.1", "ifaddr>=0.2"]
 
 [project.scripts]
 gridnet = "gridnet.cli:main"
@@ -50,6 +50,8 @@ dev = [
   "pytest-asyncio==1.5.0",
   "pytest-cov==7.1.0",
   "rich",
+  "zeroconf",
+  "ifaddr",
   "typer",
   "ruff==0.17.7",
   "syrupy==7.0.4",

@@ -51,13 +51,14 @@ jobs:
           base/bin/python - <<'PY'
           import gridnet
           from importlib.util import find_spec
-          assert not find_spec("typer") and not find_spec("rich")
+          assert not any(find_spec(name) for name in ("typer", "rich", "zeroconf", "ifaddr"))
           PY
           if base/bin/gridnet --help 2>hint; then exit 1; fi
           grep -F 'gridnet[cli]' hint
           uv venv cli
           uv pip install --python cli/bin/python "${wheel}[cli]"
           cli/bin/gridnet --help
+          cli/bin/python -c 'from gridnet.discovery import discover'
           cli/bin/gridnet --json --version |
             cli/bin/python -c 'import json, sys; assert json.load(sys.stdin)["version"]'
       - name: ⬆️ Upload coverage artifact

@@ -1,10 +1,11 @@
 """Interactive SmartBridge Wi-Fi management."""
 
+from __future__ import annotations
+
 import asyncio
 import getpass
 import sys
 import warnings
-from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Annotated
 
@@ -21,7 +22,9 @@ from gridnet import (
 )
 
 if TYPE_CHECKING:
-    from .app import Settings  # noqa: TC004 - avoid circular import
+    from collections.abc import Awaitable, Callable
+
+    from .app import Settings
 
 wifi = typer.Typer(help="Inspect Wi-Fi or change it interactively on a trusted LAN.")
 _RECOVERY = (

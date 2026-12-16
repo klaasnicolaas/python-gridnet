@@ -29,6 +29,9 @@ white label product.
 ## Supported SmartBridges
 
 - SBWF3102 ([Pure Energie][pure-energie])
+- SBWF4612 (firmware 3.5.1, electricity and L1)
+
+See [hardware compatibility](docs/lan-api.md#hardware-compatibility) for the methods tested on each firmware version.
 
 ## Installation
 

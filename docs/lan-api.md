@@ -17,10 +17,25 @@ All four GET requests returned HTTP 200 JSON without credentials on one SBWF4612
 
 Each live electrical reading has its own integer `value`, string `unit` and integer `time` consistent with Unix seconds. Keep the reported unit and timestamp. The phase and aggregate samples were a second apart. Allow missing phases and individual quantities. A missing reading is unknown, while zero and signed power are valid.
 
-### Model evidence
+## Hardware compatibility
 
-- **SBWF3102 1.6.16, hardware 1** — existing [identity](../tests/fixtures/device.json) and [readings](../tests/fixtures/smartbridge.json) fixtures. Same identity fields and live electrical structure as the tested 4612. The 3102 additionally has power min/max (including negative power) and an empty gas object. Neither appeared on the 4612. Both devices include `batch`, which the vendor schema omits. [Device.from_dict](../src/gridnet/models.py) defaults it to an empty string. Meter status and per-phase measurements remain unverified on the 3102.
-- **SBWF4602 and SBWF4612** — the [4602](https://release-notes.net2grid.com/announcements/sbwf4602-release-notes-v2-30-3) and [4612](https://release-notes.net2grid.com/announcements/sbwf4612-release-notes-v2-30-3) v2.30.3 notes describe meter-dependent phase data including a total. The schema lists L1–L3. Only the 4612 above was tested. Verify the next unit's actual model and firmware via `/info` before extending coverage. Gas and multi-phase samples remain open.
+Each row describes a specific model and firmware. **Live** means the public Python method succeeded on a physical device without credentials. **Fixture** means an automated test replayed a stored response. Untested cells make no claim about support.
+
+| Model | Firmware | Hardware | `device()` | `smartbridge()` | `meter_info()` | `phases()` | `validate()` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| SBWF3102 | 1.6.16 | 1 | Fixture | Fixture, import and export | Untested | Untested | Fixture |
+| SBWF4612 | 3.5.1 | 1 | Live + fixture | Live + fixture, import and zero export | Live + fixture, electricity only | Live + fixture, L1 only | Live + fixture |
+| SBWF4602 | Unknown | Unknown | Untested | Untested | Untested | Untested | Untested |
+
+On 2026-12-16 we called the four methods sequentially on one SBWF4612 and confirmed that `validate()` returned the same identity and a current reading. The unit reported W, mA and V for L1. Gas, multiple phases and negative instantaneous power have simulated test coverage only. No history requests are needed to repeat these checks.
+
+The [SBWF3102 identity](../tests/fixtures/device.json) and [meter readings](../tests/fixtures/smartbridge.json) cover the existing [public results](../tests/__snapshots__/test_models.ambr), including nonzero export and one-decimal kWh rounding. This response also includes power extrema and an empty gas object. Neither appeared on the SBWF4612. Both devices reported `batch`, which the vendor schema omits. The client defaults it to an empty string when absent.
+
+### Authentication evidence
+
+No physical unit returned HTTP 401 during this verification. The local HTTP tests simulate the [documented authentication response](https://docs.net2grid.com/integration-guide/lan-api) without changing device settings. They cover [validation stopping at either required read](../tests/test_validation.py), [access changing after successful reads](../tests/test_exceptions.py) and [meter and phase requests](../tests/test_meter.py). A generic 403 remains an API error.
+
+The [SBWF4602](https://release-notes.net2grid.com/announcements/sbwf4602-release-notes-v2-30-3) and [SBWF4612](https://release-notes.net2grid.com/announcements/sbwf4612-release-notes-v2-30-3) v2.30.3 notes describe meter-dependent phase data including a total. The schema lists L1–L3. Verify the model and firmware of each additional unit before extending the matrix.
 
 ## History (read-only, deferred)
 

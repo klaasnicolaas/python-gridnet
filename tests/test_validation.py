@@ -22,16 +22,16 @@ from . import load_fixtures
 
 
 @pytest.mark.parametrize(
-    ("fixtures", "model", "expected"),
+    ("fixtures", "identity", "expected"),
     [
         (
             ("device.json", "smartbridge.json"),
-            "SBWF3102",
+            ("SBWF3102", "1.6.16"),
             SmartBridge(338, 17762.1, 21214.6),
         ),
         (
             ("sbwf4612/3.5.1/info.json", "sbwf4612/3.5.1/meter-now.json"),
-            "SBWF4612",
+            ("SBWF4612", "3.5.1"),
             SmartBridge(330, 1234.6, 0.0),
         ),
     ],
@@ -40,7 +40,7 @@ async def test_validate(
     aresponses: ResponsesMockServer,
     gridnet_client: GridNet,
     fixtures: tuple[str, str],
-    model: str,
+    identity: tuple[str, str],
     expected: SmartBridge,
 ) -> None:
     """Read only /info and /meter/now, once each."""
@@ -51,7 +51,9 @@ async def test_validate(
 
     result = await gridnet_client.validate()
 
-    assert result.device.model == model
+    assert result.device.manufacturer == "NET2GRID"
+    assert (result.device.model, result.device.firmware) == identity
+    assert result.device.hardware == 1
     assert result.smartbridge == expected
     aresponses.assert_plan_strictly_followed()
 
@@ -150,4 +152,14 @@ async def test_access_can_change(
     assert result.device.batch == ""
     with pytest.raises(GridNetAuthenticationError):
         await gridnet_client.smartbridge()
+    aresponses.assert_plan_strictly_followed()
+
+
+async def test_authentication_on_identity(
+    aresponses: ResponsesMockServer, gridnet_client: GridNet
+) -> None:
+    """A simulated 401 on the first read stops validation without retrying."""
+    aresponses.add("127.0.0.1", "/info", "GET", aresponses.Response(status=401))
+    with pytest.raises(GridNetAuthenticationError):
+        await gridnet_client.validate()
     aresponses.assert_plan_strictly_followed()

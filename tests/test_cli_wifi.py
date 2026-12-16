@@ -19,6 +19,7 @@ from gridnet import (
     WLANInfo,
 )
 from gridnet.cli.app import run
+from gridnet.discovery import Candidate
 
 WIFI = ["--host", "bridge.local", "wifi"]
 CONNECT = [*WIFI, "connect", "--ssid", "Garden"]
@@ -34,7 +35,7 @@ NETWORKS = [
 @pytest.fixture
 def terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     """Simulate an interactive terminal."""
-    monkeypatch.setattr("gridnet.cli.wifi._interactive", lambda _settings: None)
+    monkeypatch.setattr("gridnet.cli.wifi._terminal", lambda: True)
 
 
 def test_wifi_reads(capsys: pytest.CaptureFixture[str]) -> None:
@@ -281,3 +282,39 @@ def test_skip_readback() -> None:
         assert run(CONNECT) == 1
         join.assert_awaited_once()
         info.assert_awaited_once()
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize(
+    "result",
+    [
+        [Candidate("192.0.2.2", "verified", n2g_id=DEVICE.n2g_id)],
+        [Candidate("192.0.2.2", "ambiguous", n2g_id=DEVICE.n2g_id)],
+        GridNetConnectionError(),
+    ],
+)
+def test_rediscover(result: list[Candidate] | GridNetConnectionError) -> None:
+    """Only a fresh unique match may suggest an address. Always recheck it."""
+    with (
+        patch.object(
+            GridNet,
+            "device",
+            autospec=True,
+            side_effect=[DEVICE, DEVICE, GridNetConnectionError, DEVICE],
+        ),
+        patch.object(GridNet, "wlan_join", autospec=True) as join,
+        patch.object(GridNet, "wlan_info", autospec=True, return_value=ONLINE),
+        patch("gridnet.discovery.discover", side_effect=[result]) as browse,
+        patch.object(typer, "prompt", side_effect=["discover", "192.0.2.2"]) as prompt,
+        patch.object(typer, "confirm", return_value=True),
+        patch.object(getpass, "getpass", return_value=""),
+    ):
+        assert run(CONNECT) == 0
+        browse.assert_awaited_once_with(timeout=10.0)
+        join.assert_awaited_once()
+        expected = (
+            "192.0.2.2"
+            if isinstance(result, list) and result[0].status == "verified"
+            else ""
+        )
+        assert prompt.call_args.kwargs["default"] == expected

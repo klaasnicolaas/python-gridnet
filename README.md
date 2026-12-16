@@ -66,7 +66,7 @@ Replace the example address with the bridge's hostname or IP address, without a 
 
 ### Find a SmartBridge
 
-Run `gridnet discover` on the same LAN as your bridge. Choose an address from the results and run `gridnet --host ADDRESS validate` to check measurement access. Discovery never selects a device or changes its settings. Commands with an explicit host do not browse.
+Run `gridnet discover` on the same LAN as your bridge. Choose an address from the results and run `gridnet --host ADDRESS validate` to check measurement access. Discovery never selects a device or changes its settings. Commands with an explicit host only browse if you request discovery after a Wi-Fi change.
 
 ```bash
 gridnet --timeout 6 --json discover
@@ -136,7 +136,7 @@ On a trusted network, run `gridnet --host ADDRESS wifi connect`. Choose a number
 
 Check the bridge and SSID before confirming. The password prompt hides input and accepts an empty password for an open network. The bridge receives credentials over **unencrypted local HTTP**. Changes require an interactive terminal and cannot run with `--json`. Use `wifi disconnect` to return to access point mode or `wifi wps` to start pairing. Both require confirmation.
 
-An [accepted join](https://docs.net2grid.com/lan-api/wlan/wlan-join) starts an attempt. The CLI checks the original address once. If needed, join the target network on your computer, look up the bridge in your router and enter its new address for one more check. Verification requires the same device ID, client mode and the exact SSID. A lost response never triggers a second write. If verification fails, check `wifi status`. If the bridge returned to access point mode, connect to its access point and use its address to try again.
+An [accepted join](https://docs.net2grid.com/lan-api/wlan/wlan-join) starts an attempt. The CLI checks the original address once. If needed, join the target network on your computer, then type `discover` at the address prompt or enter an address from your router for one more check. Discovery suggests an address only for a unique identity match. Verification requires the same device ID, client mode and the exact SSID. A lost response never triggers a second write. If verification fails, check `wifi status`. If the bridge returned to access point mode, connect to its access point and use its address to try again.
 
 ## Usage
 

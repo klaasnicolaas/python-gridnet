@@ -80,14 +80,14 @@ def scan(ctx: typer.Context) -> None:
     _scan(ctx.obj)
 
 
+def _terminal() -> bool:
+    """Check all streams used for prompts and warnings."""
+    return all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr))
+
+
 def _interactive(settings: Settings) -> None:
     """Refuse changes before scanning or requesting credentials."""
-    if (
-        settings.as_json
-        or not sys.stdin.isatty()
-        or not sys.stderr.isatty()
-        or not sys.stdout.isatty()
-    ):
+    if settings.as_json or not _terminal():
         msg = "Wi-Fi changes require an interactive terminal without --json."
         raise WifiError(msg)
 
@@ -123,13 +123,41 @@ async def _verified(client: GridNet, identity: str, ssid: str) -> bool:
     return (info.mode or "").casefold() == "client" and info.client_ssid == ssid
 
 
+def _new_host(settings: Settings, identity: str) -> str:
+    """Offer one fresh lookup after the operator switches networks."""
+    host = typer.prompt(
+        "On the target network, enter the bridge address, 'discover' or Enter to skip",
+        default="",
+        show_default=False,
+    )
+    if host != "discover":
+        return host
+
+    from gridnet.discovery import discover  # noqa: PLC0415
+
+    try:
+        devices = asyncio.run(discover(timeout=settings.timeout))
+    except GridNetError:
+        devices = []
+    matches = [
+        item.host
+        for item in devices
+        if item.status == "verified" and item.n2g_id == identity
+    ]
+    if len(matches) == 1:
+        return typer.prompt("Confirm bridge address", default=matches[0])
+    return typer.prompt(
+        "No unique match. Enter address manually or Enter to skip",
+        default="",
+        show_default=False,
+    )
+
+
 def _verify(settings: Settings, identity: str, ssid: str) -> None:
     """Try the original host once, then allow one explicit address change."""
     for attempt in range(2):
         if attempt:
-            host = typer.prompt(
-                "New bridge address (Enter to skip)", default="", show_default=False
-            )
+            host = _new_host(settings, identity)
             if not host:
                 break
             settings = replace(settings, host=host)

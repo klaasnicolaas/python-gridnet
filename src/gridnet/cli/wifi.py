@@ -6,6 +6,7 @@ import asyncio
 import getpass
 import warnings
 from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING, Annotated
 
 import typer
@@ -16,22 +17,26 @@ from gridnet import (
     AccessPoint,
     Device,
     GridNet,
+    GridNetAuthenticationError,
     GridNetConnectionError,
     GridNetError,
     GridNetInvalidResponseError,
 )
 
-from . import OperationError, terminal
+from . import OperationError, identify_bridge, terminal
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from .app import Settings
 
+AP_MODES = frozenset({"ap", "access point", "accesspoint"})
+
 wifi = typer.Typer(help="Inspect Wi-Fi or change it interactively on a trusted LAN.")
 _RECOVERY = (
     "Check the bridge address on the target network and run "
-    "gridnet --host ADDRESS wifi status. If joining failed, connect to the "
+    "gridnet --host ADDRESS wifi status. Check the 2.4 GHz network name and "
+    "password. If the bridge returned to AP mode, connect to the "
     "bridge's access point and use its address to run wifi connect again."
 )
 
@@ -110,18 +115,41 @@ def _password() -> str:
             raise typer.Abort from None
 
 
-async def _verified(client: GridNet, identity: str, ssid: str) -> bool:
-    """Read WLAN state only on the originally selected bridge."""
-    if (await client.device()).n2g_id != identity:
-        return False
+async def _verify_connection(
+    client: GridNet, identity: str, ssid: str, *, check_meter: bool
+) -> None:
+    """Verify Wi-Fi first, then report meter access independently."""
+    if (await identify_bridge(client)).n2g_id != identity:
+        msg = "A different bridge has this address. Check the router's lease list."
+        raise OperationError(msg)
     info = await client.wlan_info()
-    return (info.mode or "").casefold() == "client" and info.client_ssid == ssid
+    mode = (info.mode or "").strip().casefold()
+    if mode in AP_MODES:
+        msg = "The bridge is in access point mode. The join may have failed."
+        raise OperationError(msg)
+    if mode != "client" or info.client_ssid != ssid:
+        msg = "Client mode and the exact target SSID could not be confirmed."
+        raise OperationError(msg)
+
+    typer.echo(f"Verified the same bridge on {ssid!r} at {client.host}.")
+    if check_meter:
+        try:
+            await client.smartbridge()
+        except GridNetAuthenticationError:
+            typer.echo(
+                "Measurements require LAN authentication. Contact your provider."
+            )
+        except GridNetError:
+            typer.echo("Measurement access unverified. Run validate later.")
+        else:
+            typer.echo("Measurement access verified.")
 
 
 def _new_host(settings: Settings, identity: str) -> str:
     """Offer one fresh lookup after the operator switches networks."""
     host = typer.prompt(
-        "On the target network, enter the bridge address, 'discover' or Enter to skip",
+        "On the target network, enter the address from your router's lease list, "
+        "'discover' or Enter to skip",
         default="",
         show_default=False,
     )
@@ -134,13 +162,13 @@ def _new_host(settings: Settings, identity: str) -> str:
         devices = asyncio.run(discover(timeout=settings.timeout))
     except GridNetError:
         devices = []
-    matches = [
-        item.host
-        for item in devices
-        if item.status == "verified" and item.n2g_id == identity
-    ]
-    if len(matches) == 1:
-        return typer.prompt("Confirm bridge address", default=matches[0])
+    matches = [item for item in devices if item.n2g_id == identity]
+    if len(matches) == 1 and matches[0].status == "verified":
+        return typer.prompt("Confirm bridge address", default=matches[0].host)
+    if matches:
+        typer.echo("Ambiguous bridge identity. Check the router's lease list.")
+    else:
+        typer.echo("No matching bridge found. Guest isolation or a VPN can block mDNS.")
     return typer.prompt(
         "No unique match. Enter address manually or Enter to skip",
         default="",
@@ -148,35 +176,50 @@ def _new_host(settings: Settings, identity: str) -> str:
     )
 
 
-def _matches(settings: Settings, identity: str, ssid: str) -> bool:
-    """Treat unreachable or invalid addresses as unverified."""
+def _check_address(
+    settings: Settings, identity: str, ssid: str, *, check_meter: bool
+) -> None:
+    """Keep failures actionable without exposing addresses from untrusted input."""
     try:
-        return asyncio.run(
-            settings.request(lambda client: _verified(client, identity, ssid))
+        check = partial(
+            _verify_connection, identity=identity, ssid=ssid, check_meter=check_meter
         )
+        asyncio.run(settings.request(check))
+    except GridNetConnectionError:
+        msg = "Bridge unreachable. Check power, LAN access and the router lease."
+        raise OperationError(msg) from None
     except (GridNetError, typer.BadParameter):
-        return False
+        msg = "Could not read the bridge identity or Wi-Fi status. Check the address."
+        raise OperationError(msg) from None
 
 
 def verify_join(
-    settings: Settings, identity: str, ssid: str, *, accepted: bool
+    settings: Settings, identity: str, ssid: str, *, accepted: bool, setup: bool = False
 ) -> None:
-    """Check the original host if applicable, then allow one address change."""
+    """Wait for a manual network switch after AP setup. Never repeat the write."""
     if accepted:
-        typer.echo("Join request accepted. Checking the connection.")
+        typer.echo("Join request accepted. Connection not yet verified.")
     else:
         typer.echo("Join outcome unknown. Checking without resending credentials.")
-    if settings.host is None:
+    if setup:
         typer.echo(f"Switch your computer to {ssid!r} before continuing.")
-    elif _matches(settings, identity, ssid):
-        typer.echo(f"Verified the same bridge on {ssid!r} at {settings.host}.")
-        return
+    else:
+        try:
+            _check_address(settings, identity, ssid, check_meter=False)
+        except OperationError as error:
+            typer.echo(str(error))
+        else:
+            return
+
     host = _new_host(settings, identity)
-    if host and _matches(replace(settings, host=host), identity, ssid):
-        typer.echo(f"Verified the same bridge on {ssid!r} at {host}.")
-        return
-    msg = f"Connection unverified. {_RECOVERY}"
-    raise OperationError(msg)
+    if not host:
+        msg = f"Connection unverified. {_RECOVERY}"
+        raise OperationError(msg)
+    try:
+        _check_address(replace(settings, host=host), identity, ssid, check_meter=setup)
+    except OperationError as error:
+        msg = f"Connection unverified. {error} {_RECOVERY}"
+        raise OperationError(msg) from None
 
 
 def confirm_credentials(host: str | None, device: Device, ssid: str) -> str:
@@ -233,7 +276,7 @@ def _change(
     try:
         asyncio.run(settings.request(request))
     except (GridNetConnectionError, GridNetInvalidResponseError):
-        msg = f"Request outcome unknown. {_RECOVERY}"
+        msg = "Request outcome unknown. Check wifi status before retrying."
         raise OperationError(msg) from None
     typer.echo("Request accepted. Check wifi status to confirm the new state.")
 

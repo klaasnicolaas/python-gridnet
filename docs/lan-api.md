@@ -1,6 +1,6 @@
 # SmartBridge LAN capabilities
 
-GridNet reads device identity, current measurements, [meter status and per-phase measurements](../README.md#meter-status-and-per-phase-measurements). History remains deferred.
+GridNet reads device identity, current measurements, [meter status and per-phase measurements](python.md#meter-status-and-per-phase-measurements). History remains deferred.
 
 Sources checked 2026-12-16: [NET2GRID LAN guide](https://docs.net2grid.com/integration-guide/lan-api) and Gen2 User LAN API OpenAPI 0.0.3 (linked per operation below). The guide describes protected meter calls. The client in this phase sends no token and only supports meters accessible that way.
 
@@ -48,7 +48,7 @@ On 2026-12-17, the installed CLI wheel on macOS with Python 3.14.10 read one SBW
 
 No physical CLI tests were performed on SBWF3102 or SBWF4602. The example scripts were tested with sanitized responses for SBWF3102 and SBWF4612. The [test workflow](../.github/workflows/tests.yaml) installs the wheel in separate base and CLI environments on Python 3.13, 3.14 and 3.15. It checks dependency isolation, example and command help, JSON output and exit codes without a bridge.
 
-For another unit, start with the [read commands](../README.md#read-a-selected-bridge). Record the model, firmware, hardware revision, platform and command outcomes. Omit addresses, service names, IDs, serials, network names and raw payloads. Test disruptive operations only with separate authorization and a way to [recover access](../README.md#recover-access).
+For another unit, start with the [read commands](cli.md#read-a-selected-bridge). Record the model, firmware, hardware revision, platform and command outcomes. Omit addresses, service names, IDs, serials, network names and raw payloads. Test disruptive operations only with separate authorization and a way to [recover access](wifi.md#recover-access).
 
 ### Authentication evidence
 
@@ -73,7 +73,7 @@ The [onboarding guide](https://docs.net2grid.com/integration-guide/device-and-on
 
 The [SBWF4612 3.5.1 firmware notes](https://release-notes.net2grid.com/announcements/net2grid-energyai-firmware-release-notes-sbwf4612) also describe an automatic restart after six hours without a connection despite valid saved credentials. For **SBWF3102 1.6.16**, the available fixtures establish neither LED behavior nor AP support.
 
-Ask whether this is first setup or recovery. A fast blink cannot distinguish the two. Recheck identity and mode before submitting credentials because the bridge may have rejoined its saved network. If already in client mode, stop setup and offer the existing [Wi-Fi workflow](../README.md#wi-fi).
+Ask whether this is first setup or recovery. A fast blink cannot distinguish the two. Recheck identity and mode before submitting credentials because the bridge may have rejoined its saved network. If already in client mode, stop setup and offer the existing [Wi-Fi workflow](wifi.md#wi-fi).
 
 ### Locate the bridge without guessing its address
 
@@ -96,7 +96,7 @@ The Gen2 User LAN API 0.0.3 specifies the following access rules. **All four rou
 
 GridNet has no LAN token support. Neither a public read nor a successful scan establishes join permission. On 401, stop and direct the user to the provider's setup process. A 403 does not identify the cause. If only scanning is unsupported, manual SSID entry can replace network selection where join is supported. If joining is unsupported, use provider setup. A 503 may be temporary. Never test access by sending dummy credentials or automatically repeating a join.
 
-A 200 from join acknowledges an attempt. Follow [recovery guidance](../README.md#recover-access) and verify the original identity, client mode and exact target SSID. A lost response leaves the outcome unknown.
+A 200 from join acknowledges an attempt. Follow [recovery guidance](wifi.md#recover-access) and verify the original identity, client mode and exact target SSID. A lost response leaves the outcome unknown.
 
 ### Remaining hardware evidence
 
@@ -104,7 +104,7 @@ Use a separately authorized, recoverable test unit. Keep a working bridge connec
 
 ## Finding a SmartBridge on the LAN
 
-The [discovery research](https://github.com/klaasnicolaas/python-gridnet/issues/1458) identified DNS-SD over mDNS as a way to find an SBWF4612 in client mode. GridNet implements this in [`gridnet discover`](../README.md#find-a-smartbridge). Use `--host` to select a bridge explicitly.
+The [discovery research](https://github.com/klaasnicolaas/python-gridnet/issues/1458) identified DNS-SD over mDNS as a way to find an SBWF4612 in client mode. GridNet implements this in [`gridnet discover`](cli.md#find-a-smartbridge). Use `--host` to select a bridge explicitly.
 
 ### Evidence
 
@@ -122,7 +122,7 @@ The checks used no subnet sweep, requests to unknown HTTP hosts, network changes
 
 Discovery treats service names as hints. It restricts candidates to directly connected private IPv4 networks and port 80. The identity request uses no credentials and follows no redirects. A verified identity does not authenticate a device over HTTP or establish access to measurements.
 
-The operator selects a host. Before a Wi-Fi join, the CLI reads the device ID and rechecks it after confirmation. After the join request, it checks the original address first. At the operator's request it can run a fresh discovery or check a manually entered address. Only a unique verified discovery match can suggest an address. The final check reads identity again and requires client mode and the requested SSID. See [recovery steps](../README.md#recover-access) if the bridge moves to another network or [mDNS](https://www.rfc-editor.org/rfc/rfc6762) cannot cross a network boundary.
+The operator selects a host. Before a Wi-Fi join, the CLI reads the device ID and rechecks it after confirmation. After the join request, it checks the original address first. At the operator's request it can run a fresh discovery or check a manually entered address. Only a unique verified discovery match can suggest an address. The final check reads identity again and requires client mode and the requested SSID. See [recovery steps](wifi.md#recover-access) if the bridge moves to another network or [mDNS](https://www.rfc-editor.org/rfc/rfc6762) cannot cross a network boundary.
 
 ### Implementation trade-offs and follow-up tests
 
@@ -152,13 +152,13 @@ Before exposing the other history routes, verify the start epoch, sample order, 
 - A public `/info` success alone cannot establish access. Check identity and read `/meter/now` without credentials. A 401 on a meter route indicates authentication is required. Report that this client needs LAN authentication disabled. Never change device settings. The [iONA report](https://github.com/klaasnicolaas/python-gridnet/issues/81) is historical evidence only.
 - The guide lists 503 for temporary unavailability, including insufficient history. Leave the cause open unless the body explains it. A recognized response with missing measurements can still establish endpoint access. Preserve absent values.
 - The guide specifies no universal unknown-route response. An explicit missing-route response on a confirmed bridge applies to that operation only. A 403 alone is ambiguous. Keep unexpected JSON or HTML separate from transport failures such as timeouts. Neither establishes lack of support.
-- `validate()` reads only `/info` and `/meter/now`. All methods report authentication errors through the same request handler. See [validation and error handling](../README.md#validating-access). No 401 or 503 was observed on the tested unit.
+- `validate()` reads only `/info` and `/meter/now`. All methods report authentication errors through the same request handler. See [validation and error handling](python.md#validating-access). No 401 or 503 was observed on the tested unit.
 
 ## WLAN operations
 
 On one SBWF4612 running 3.5.1, the status route returned HTTP 200 without credentials. The [status fixture](../tests/fixtures/sbwf4612/3.5.1/wlan-info.json) uses synthetic values based on the observed field types and omits keys and identifiers. The [scan fixture](../tests/fixtures/wlan-scan.json) is synthetic. All WLAN POST requests were tested against mocks only.
 
-See [Wi-Fi management](../README.md#wi-fi-management) for credential handling and verification after a network change. See [diagnostics and reboot](../README.md#diagnostics-and-reboot) for the separate CLI operations. Both POST routes have mock coverage only.
+See [Wi-Fi management](python.md#wi-fi-management) for credential handling and verification after a network change. See [diagnostics and reboot](cli.md#diagnostics-and-reboot) for the separate CLI operations. Both POST routes have mock coverage only.
 
 | Method and path | Effect | Documented access and responses |
 | --- | --- | --- |

@@ -1,20 +1,38 @@
-"""Read-only selection of a SmartBridge on its own access point."""
+"""First-time Wi-Fi setup over the SmartBridge access point."""
+
+from __future__ import annotations
 
 import asyncio
 import socket
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field, replace
 from ipaddress import IPv4Address, IPv4Interface
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+import typer
 from aiohttp import ClientSession, TCPConnector
 from zeroconf import Error
 
-from gridnet import Device, GridNet, GridNetConnectionError, GridNetError
+from gridnet import (
+    AccessPoint,
+    Device,
+    GridNet,
+    GridNetConnectionError,
+    GridNetError,
+    GridNetUnsupportedEndpointError,
+)
 from gridnet.discovery import _browse, _links
 
 from . import OperationError, identify_bridge
+from .wifi import attempt_join, confirm_credentials, select_network, verify_join
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator, Awaitable, Callable
+
+    from .app import Settings
 
 _MANUAL = "Check the bridge Wi-Fi or use gridnet setup --host ADDRESS."
 
@@ -25,6 +43,18 @@ class Target:
 
     host: str
     device: Device = field(repr=False)
+    local: IPv4Interface = field(repr=False)
+
+    async def request[T](
+        self, budget: float, action: Callable[[GridNet], Awaitable[T]]
+    ) -> T:
+        """Recheck the AP on the original interface after each user interaction."""
+        async with _client(self.host, self.local, budget) as client:
+            if (await identify_bridge(client)).n2g_id != self.device.n2g_id:
+                msg = "The target bridge changed. Setup stopped."
+                raise OperationError(msg)
+            await _require_ap(client)
+            return await action(client)
 
 
 def _gateway(name: str) -> IPv4Address | None:
@@ -61,15 +91,30 @@ def _on_link(local: IPv4Interface, address: IPv4Address) -> bool:
     )
 
 
-async def _inspect(address: IPv4Address, local: IPv4Interface, budget: float) -> Target:
-    """Pin both GETs to the same numeric destination and source address."""
-    host = str(address)
+@asynccontextmanager
+async def _client(
+    host: str, local: IPv4Interface, budget: float
+) -> AsyncGenerator[GridNet]:
+    """Pin reads and writes to the selected source and destination."""
     async with (
         ClientSession(connector=TCPConnector(local_addr=(str(local.ip), 0))) as session,
         GridNet(host, request_timeout=budget, session=session) as client,
     ):
+        yield client
+
+
+async def _inspect(address: IPv4Address, local: IPv4Interface, budget: float) -> Target:
+    """Keep the original identity for the join and verification."""
+    host = str(address)
+    async with _client(host, local, budget) as client:
         device = await identify_bridge(client)
-        status = await client.wlan_info()
+        await _require_ap(client)
+    return Target(host, device, local)
+
+
+async def _require_ap(client: GridNet) -> None:
+    """Stop if the bridge has reconnected to its saved network."""
+    status = await client.wlan_info()
     mode = (status.mode or "").strip().casefold()
     if mode == "client":
         msg = "Bridge already in client mode. Use wifi status or wifi connect."
@@ -77,7 +122,6 @@ async def _inspect(address: IPv4Address, local: IPv4Interface, budget: float) ->
     if mode not in {"ap", "access point", "accesspoint"}:
         msg = "Cannot confirm access point mode. Check wifi status."
         raise OperationError(msg)
-    return Target(host, device)
 
 
 async def _candidate(
@@ -153,3 +197,44 @@ async def locate(host: str | None, interface: str | None, budget: float) -> Targ
     except OSError as error:
         msg = "Could not resolve the setup address before the deadline."
         raise GridNetConnectionError(msg) from error
+
+
+def prepare() -> None:
+    """Pause before detection so the user can change networks manually."""
+    typer.echo(
+        "Plug the SmartBridge into the meter's P1 port. Use the instructions for "
+        "your model to join its Wi-Fi access point on this computer. "
+        "Internet access may stop temporarily. Setup works offline."
+    )
+    typer.confirm("Connected to the SmartBridge access point?", abort=True)
+
+
+async def _scan(client: GridNet) -> list[AccessPoint] | None:
+    """Offer manual entry only when the scan itself is unsupported."""
+    try:
+        return await client.wlan_scan()
+    except GridNetUnsupportedEndpointError:
+        return None
+
+
+def _submit(bridge: Target, budget: float, ssid: str) -> bool:
+    """Keep the secret local to the confirmed submission."""
+    key = confirm_credentials(bridge.host, bridge.device, ssid)
+    return asyncio.run(
+        bridge.request(budget, lambda client: attempt_join(client, ssid, key))
+    )
+
+
+def provision(settings: Settings, bridge: Target) -> None:
+    """Select a home network and hand off to read-only verification."""
+    typer.echo("Choose a 2.4 GHz home network. Enter 0 for a hidden network.")
+    networks = asyncio.run(bridge.request(settings.timeout, _scan))
+    if networks is None:
+        typer.echo("Wi-Fi scanning is unsupported. Enter the network name manually.")
+        ssid = typer.prompt("SSID")
+    else:
+        ssid = select_network(settings, networks)
+    accepted = _submit(bridge, settings.timeout, ssid)
+    verify_join(
+        replace(settings, host=None), bridge.device.n2g_id, ssid, accepted=accepted
+    )

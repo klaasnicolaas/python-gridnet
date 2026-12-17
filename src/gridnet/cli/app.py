@@ -393,9 +393,13 @@ def setup(
     interface: Annotated[
         str | None, typer.Option(help="Computer's IPv4 address on the bridge Wi-Fi.")
     ] = None,
+    *,
+    check: Annotated[
+        bool, typer.Option("--check", help="Only identify the access point.")
+    ] = False,
 ) -> None:
-    """Identify a SmartBridge in access point mode without changing settings."""
-    from .onboarding import locate  # noqa: PLC0415
+    """Guide first-time Wi-Fi setup. JSON and non-interactive use only check the AP."""
+    from .onboarding import locate, prepare, provision  # noqa: PLC0415
 
     settings: Settings = ctx.obj
     if settings.host is not None and host is not None:
@@ -405,6 +409,9 @@ def setup(
     if target is not None and (not target or not _valid_host(target)):
         msg = "Invalid host."
         raise typer.BadParameter(msg)
+    interactive = not check and not settings.as_json and terminal()
+    if interactive:
+        prepare()
     bridge = asyncio.run(locate(target, interface, settings.timeout))
     settings.display(
         {
@@ -414,6 +421,8 @@ def setup(
             "mode": "AP",
         }
     )
+    if interactive:
+        provision(settings, bridge)
 
 
 @app.command()

@@ -25,5 +25,50 @@ Even better: You could submit a pull request with a fix / new feature!
    developers, or if you do not have permission to do that, you may request
    the second reviewer to merge it for you.
 
+## Development environment
+
+Open the project in a [Dev Container][devcontainer] or GitHub Codespaces, or install Python 3.13 or later and [uv][uv-install] locally.
+
+### Installation
+
+Install all packages, including all development requirements:
+
+```bash
+uv sync --locked
+```
+
+_uv creates a project virtual environment in `.venv` and installs the locked dependencies._
+
+### Prek
+
+Install the [prek][prek] hooks to run checks on each commit.
+
+```bash
+uv run prek install
+```
+
+Run all checks manually with the following command.
+
+```bash
+uv run prek run --all-files
+```
+
+### Testing
+
+GridNet uses [pytest](https://docs.pytest.org/en/stable/) as the test framework. To run the tests:
+
+```bash
+uv run pytest
+```
+
+To update the [syrupy](https://github.com/tophat/syrupy) snapshot tests:
+
+```bash
+uv run pytest --snapshot-update
+```
+
 [github]: https://github.com/klaasnicolaas/python-gridnet/issues
 [prs]: https://github.com/klaasnicolaas/python-gridnet/pulls
+[devcontainer]: https://vscode.dev/redirect?url=vscode://ms-vscode-remote.remote-containers/cloneInVolume?url=https://github.com/klaasnicolaas/python-gridnet
+[uv-install]: https://docs.astral.sh/uv/getting-started/installation/
+[prek]: https://github.com/j178/prek

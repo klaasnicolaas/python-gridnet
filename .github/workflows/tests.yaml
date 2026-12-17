@@ -45,6 +45,7 @@ jobs:
           UV_PYTHON: ${{ matrix.python }}
         run: |
           examples="$PWD/examples"
+          offline_test="$PWD/tests/test_setup_offline.py"
           wheel=$(realpath dist/*.whl)
           cd "$RUNNER_TEMP"
           uv venv --python "$UV_PYTHON" base
@@ -60,6 +61,7 @@ jobs:
           base/bin/python "$examples/smartbridge.py" --help
           uv venv --python "$UV_PYTHON" cli
           uv pip install --python cli/bin/python "${wheel}[cli]"
+          cli/bin/python -I "$offline_test"
           cli/bin/gridnet --help
           for command in discover setup info validate meter phases live wifi diagnose reboot; do
             cli/bin/gridnet "$command" --help

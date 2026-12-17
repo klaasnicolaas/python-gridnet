@@ -14,6 +14,7 @@ from rich.text import Text
 
 from gridnet import (
     AccessPoint,
+    Device,
     GridNet,
     GridNetConnectionError,
     GridNetError,
@@ -51,9 +52,8 @@ def status(ctx: typer.Context) -> None:
     )
 
 
-def _scan(settings: Settings) -> list[AccessPoint]:
+def _show_networks(settings: Settings, networks: list[AccessPoint]) -> None:
     """Keep distinct rows even when several radios advertise one SSID."""
-    networks = asyncio.run(settings.request(GridNet.wlan_scan))
     table = Table("#", "SSID", "RSSI", "Encrypted")
     for number, network in enumerate(networks, 1):
         table.add_row(
@@ -71,13 +71,13 @@ def _scan(settings: Settings) -> list[AccessPoint]:
         },
         table,
     )
-    return networks
 
 
 @wifi.command()
 def scan(ctx: typer.Context) -> None:
     """List nearby networks as seen by the bridge."""
-    _scan(ctx.obj)
+    settings: Settings = ctx.obj
+    _show_networks(settings, asyncio.run(settings.request(GridNet.wlan_scan)))
 
 
 def _interactive(settings: Settings) -> None:
@@ -87,9 +87,9 @@ def _interactive(settings: Settings) -> None:
         raise OperationError(msg)
 
 
-def _select(settings: Settings) -> str:
+def select_network(settings: Settings, networks: list[AccessPoint]) -> str:
     """Allow manual entry for hidden networks or an empty scan."""
-    networks = _scan(settings)
+    _show_networks(settings, networks)
     typer.echo("Selection is by SSID. Radios with the same name cannot be pinned.")
     number = typer.prompt("Network number (0 for manual entry)", default=0, type=int)
     if not 0 <= number <= len(networks):
@@ -148,24 +148,54 @@ def _new_host(settings: Settings, identity: str) -> str:
     )
 
 
-def _verify(settings: Settings, identity: str, ssid: str) -> None:
-    """Try the original host once, then allow one explicit address change."""
-    for attempt in range(2):
-        if attempt:
-            host = _new_host(settings, identity)
-            if not host:
-                break
-            settings = replace(settings, host=host)
-        try:
-            if asyncio.run(
-                settings.request(lambda client: _verified(client, identity, ssid))
-            ):
-                typer.echo(f"Verified the same bridge on {ssid!r} at {settings.host}.")
-                return
-        except (GridNetError, typer.BadParameter):
-            pass
+def _matches(settings: Settings, identity: str, ssid: str) -> bool:
+    """Treat unreachable or invalid addresses as unverified."""
+    try:
+        return asyncio.run(
+            settings.request(lambda client: _verified(client, identity, ssid))
+        )
+    except (GridNetError, typer.BadParameter):
+        return False
+
+
+def verify_join(
+    settings: Settings, identity: str, ssid: str, *, accepted: bool
+) -> None:
+    """Check the original host if applicable, then allow one address change."""
+    if accepted:
+        typer.echo("Join request accepted. Checking the connection.")
+    else:
+        typer.echo("Join outcome unknown. Checking without resending credentials.")
+    if settings.host is None:
+        typer.echo(f"Switch your computer to {ssid!r} before continuing.")
+    elif _matches(settings, identity, ssid):
+        typer.echo(f"Verified the same bridge on {ssid!r} at {settings.host}.")
+        return
+    host = _new_host(settings, identity)
+    if host and _matches(replace(settings, host=host), identity, ssid):
+        typer.echo(f"Verified the same bridge on {ssid!r} at {host}.")
+        return
     msg = f"Connection unverified. {_RECOVERY}"
     raise OperationError(msg)
+
+
+def confirm_credentials(host: str | None, device: Device, ssid: str) -> str:
+    """Confirm both endpoints and the transport before hidden input."""
+    typer.echo(
+        f"Connect {device.model!r} at {host} to {ssid!r}? "
+        "This can interrupt access. Credentials travel over unencrypted local HTTP."
+    )
+    typer.confirm("Continue on this trusted network?", abort=True)
+    return _password()
+
+
+async def attempt_join(client: GridNet, ssid: str, key: str) -> bool:
+    """Send exactly once. A missing acknowledgement requires readback."""
+    try:
+        await client.wlan_join(ssid, key)
+    except (GridNetConnectionError, GridNetInvalidResponseError):
+        return False
+    return True
 
 
 @wifi.command()
@@ -178,31 +208,20 @@ def connect(
     """Join a network directly. Requires confirmation and a hidden password prompt."""
     settings: Settings = ctx.obj
     _interactive(settings)
-    target = ssid or _select(settings)
-    device = asyncio.run(settings.request(GridNet.device))
-    typer.echo(
-        f"Connect {device.model!r} at {settings.host} to {target!r}? "
-        "This can interrupt access. Credentials travel over unencrypted local HTTP."
+    target = ssid or select_network(
+        settings, asyncio.run(settings.request(GridNet.wlan_scan))
     )
-    typer.confirm("Continue on this trusted network?", abort=True)
-    key = _password()
+    device = asyncio.run(settings.request(GridNet.device))
+    key = confirm_credentials(settings.host, device, target)
 
     async def join(client: GridNet) -> bool:
         if (await client.device()).n2g_id != device.n2g_id:
             msg = "The target bridge changed. No credentials sent."
             raise OperationError(msg)
-        try:
-            await client.wlan_join(target, key)
-        except (GridNetConnectionError, GridNetInvalidResponseError):
-            return False
-        return True
+        return await attempt_join(client, target, key)
 
     accepted = asyncio.run(settings.request(join))
-    if accepted:
-        typer.echo("Join request accepted. Checking the connection.")
-    else:
-        typer.echo("Join outcome unknown. Checking without resending credentials.")
-    _verify(settings, device.n2g_id, target)
+    verify_join(settings, device.n2g_id, target, accepted=accepted)
 
 
 def _change(

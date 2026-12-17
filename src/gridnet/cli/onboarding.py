@@ -7,7 +7,7 @@ import socket
 import subprocess
 import sys
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from ipaddress import IPv4Address, IPv4Interface
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -27,7 +27,13 @@ from gridnet import (
 from gridnet.discovery import _browse, _links
 
 from . import OperationError, identify_bridge
-from .wifi import attempt_join, confirm_credentials, select_network, verify_join
+from .wifi import (
+    AP_MODES,
+    attempt_join,
+    confirm_credentials,
+    select_network,
+    verify_join,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -119,7 +125,7 @@ async def _require_ap(client: GridNet) -> None:
     if mode == "client":
         msg = "Bridge already in client mode. Use wifi status or wifi connect."
         raise OperationError(msg)
-    if mode not in {"ap", "access point", "accesspoint"}:
+    if mode not in AP_MODES:
         msg = "Cannot confirm access point mode. Check wifi status."
         raise OperationError(msg)
 
@@ -235,6 +241,4 @@ def provision(settings: Settings, bridge: Target) -> None:
     else:
         ssid = select_network(settings, networks)
     accepted = _submit(bridge, settings.timeout, ssid)
-    verify_join(
-        replace(settings, host=None), bridge.device.n2g_id, ssid, accepted=accepted
-    )
+    verify_join(settings, bridge.device.n2g_id, ssid, accepted=accepted, setup=True)

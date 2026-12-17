@@ -14,9 +14,11 @@ from gridnet import (
     GridNetAPIError,
     GridNetAuthenticationError,
     GridNetConnectionError,
+    GridNetError,
     GridNetUnsupportedEndpointError,
 )
 from gridnet.cli.app import run
+from gridnet.discovery import Candidate
 
 from . import load_fixtures
 
@@ -32,6 +34,7 @@ SCAN = {
     ]
 }
 CLIENT = {"mode": "Client", "client_ssid": "Garden"}
+METER = json.loads(load_fixtures("sbwf4612/3.5.1/meter-now.json"))
 BEFORE_SCAN = [INFO, AP, INFO, AP]
 BEFORE_JOIN = [*BEFORE_SCAN, SCAN, INFO, AP]
 
@@ -86,7 +89,7 @@ def test_wizard(
             GridNet,
             "_request",
             autospec=True,
-            side_effect=[*BEFORE_SCAN, scan, INFO, AP, {}, INFO, CLIENT],
+            side_effect=[*BEFORE_SCAN, scan, INFO, AP, {}, INFO, CLIENT, METER],
         ) as request,
         patch.object(typer, "confirm", return_value=True) as confirm,
         patch.object(typer, "prompt", side_effect=[*selection, home]),
@@ -108,6 +111,7 @@ def test_wizard(
             "wlan/join",
             "info",
             "wlan/info",
+            "meter/now",
         ]
         assert calls[7].args[0] is calls[5].args[0]
         assert calls[7].args[0].host == HOST
@@ -117,6 +121,7 @@ def test_wizard(
     assert "accepted" in out
     assert "Switch your computer" in out
     assert "Verified" in out
+    assert "Measurement access verified" in out
     assert secret not in out + err + caplog.text
 
 
@@ -225,3 +230,144 @@ def test_password_argument(capsys: pytest.CaptureFixture[str]) -> None:
         assert run([*SETUP, "--password", secret]) == 2
         request.assert_not_called()
     assert secret not in str(capsys.readouterr())
+
+
+@pytest.mark.parametrize(
+    ("readback", "hint"),
+    [
+        ([{**INFO, "id": "another"}], "different bridge"),
+        ([INFO, AP], "access point mode"),
+        ([INFO, {**CLIENT, "client_ssid": "garden"}], "exact target SSID"),
+        ([INFO, {"mode": "Unknown", "client_ssid": "Garden"}], "Client mode"),
+        ([GridNetConnectionError], "unreachable"),
+        ([INFO, GridNetAuthenticationError], "Wi-Fi status"),
+    ],
+)
+def test_unverified_join(
+    readback: list[object], hint: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Never claim a connection or read measurements after a failed check."""
+    with (
+        patch.object(
+            GridNet, "_request", side_effect=[*BEFORE_JOIN, {}, *readback]
+        ) as request,
+        patch.object(typer, "confirm", return_value=True),
+        patch.object(typer, "prompt", side_effect=[1, "192.168.20.2"]),
+        patch.object(getpass, "getpass", return_value=""),
+    ):
+        assert run(SETUP) == 1
+    calls = request.await_args_list
+    assert [c.args[0] for c in calls[7:]] == ["wlan/join", "info", "wlan/info"][
+        : 1 + len(readback)
+    ]
+    out, err = capsys.readouterr()
+    assert "accepted" in out
+    assert "Verified" not in out
+    assert hint in err
+    assert "Connection unverified" in err
+    assert "password" in err
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        (GridNetAuthenticationError, "Measurements require LAN authentication"),
+        (GridNetConnectionError, "Measurement access unverified"),
+    ],
+)
+def test_meter_independent(
+    failure: type[GridNetError], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A lost join response can be resolved even if the meter rejects access."""
+    with (
+        patch.object(
+            GridNet,
+            "_request",
+            side_effect=[*BEFORE_JOIN, GridNetConnectionError, INFO, CLIENT, failure],
+        ) as request,
+        patch.object(typer, "confirm", return_value=True),
+        patch.object(typer, "prompt", side_effect=[1, "192.168.20.2"]),
+        patch.object(getpass, "getpass", return_value=""),
+    ):
+        assert run(SETUP) == 0
+    assert [c.args[0] for c in request.await_args_list[7:]] == [
+        "wlan/join",
+        "info",
+        "wlan/info",
+        "meter/now",
+    ]
+    out, err = capsys.readouterr()
+    assert "unknown" in out
+    assert "Verified the same bridge" in out
+    assert message in out
+    assert not err
+
+
+@pytest.mark.parametrize(
+    ("devices", "suggestion"),
+    [
+        ([Candidate("192.168.20.2", "verified", n2g_id=INFO["id"])], "192.168.20.2"),
+        (
+            [
+                Candidate("192.168.20.2", "ambiguous", n2g_id=INFO["id"]),
+                Candidate("192.168.20.3", "ambiguous", n2g_id=INFO["id"]),
+            ],
+            "",
+        ),
+        ([Candidate("192.168.20.3", "verified", n2g_id="another")], ""),
+        ([], ""),
+    ],
+)
+def test_discovery_handoff(
+    devices: list[Candidate], suggestion: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Wait for the operator and use only read requests at the confirmed address."""
+    secret = token_hex()
+    home = "192.168.20.2"
+    with (
+        patch.object(
+            GridNet,
+            "_request",
+            autospec=True,
+            side_effect=[*BEFORE_JOIN, {}, INFO, CLIENT, METER],
+        ) as request,
+        patch.object(typer, "confirm", return_value=True),
+        patch.object(typer, "prompt", side_effect=[1, "discover", home]) as prompt,
+        patch.object(getpass, "getpass", return_value=secret),
+        patch("gridnet.discovery.discover") as browse,
+    ):
+
+        def lookup(*, timeout: float) -> list[Candidate]:
+            assert prompt.call_count == 2
+            assert request.await_count == 8
+            assert timeout == 6
+            return devices
+
+        browse.side_effect = lookup
+        assert run(["--timeout", "6", *SETUP]) == 0
+        browse.assert_awaited_once_with(timeout=6)
+        assert prompt.call_args.kwargs["default"] == suggestion
+        calls = request.await_args_list
+        assert [c.args[1] for c in calls].count("wlan/join") == 1
+        assert [c.args[1] for c in calls[8:]] == ["info", "wlan/info", "meter/now"]
+        for read in calls[8:]:
+            assert read.args[0].host == home
+            assert not read.kwargs
+    out, err = capsys.readouterr()
+    assert secret not in out + err
+    assert INFO["id"] not in out + err
+
+
+def test_cancel_after_join(capsys: pytest.CaptureFixture[str]) -> None:
+    """Cancel the read-only follow-up without repeating or undoing the join."""
+    with (
+        patch.object(GridNet, "_request", side_effect=[*BEFORE_JOIN, {}]) as request,
+        patch.object(typer, "confirm", return_value=True),
+        patch.object(typer, "prompt", side_effect=[1, typer.Abort]),
+        patch.object(getpass, "getpass", return_value=""),
+    ):
+        assert run(SETUP) == 130
+        assert request.await_count == 8
+    out, err = capsys.readouterr()
+    assert "not yet verified" in out
+    assert "Cancelled" in err

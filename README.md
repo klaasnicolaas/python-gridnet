@@ -87,7 +87,7 @@ Python callers with `gridnet[cli]` installed can use `from gridnet.discovery imp
 
 ### Set up a new SmartBridge
 
-Install `gridnet[cli]` while you still have internet access. Run `gridnet setup` in an interactive terminal. The installed wizard works offline. You switch your computer's Wi-Fi manually.
+Install `gridnet[cli]` while you still have internet access. Run `gridnet setup` in an interactive terminal. The installed wizard works offline. From a source checkout, run `uv sync --locked --extra cli` while online, then `uv run --offline --no-sync gridnet setup`.
 
 1. Plug the bridge into the meter's P1 port. Follow your model's instructions to join the bridge's access point (AP). Your computer may temporarily lose internet access. Confirm when connected.
 2. Check the displayed model and address. Choose a **2.4 GHz** home network from the scan results or enter 0 to type a hidden SSID. If the bridge does not support scanning, the wizard offers manual entry. A provider authentication error stops setup. Use your provider's setup process in that case.
@@ -102,8 +102,8 @@ To inspect the AP without scanning for home networks or joining one, use `gridne
 ```bash
 gridnet setup --check
 gridnet --json setup
-gridnet setup --interface LOCAL_IPV4
-gridnet setup --host BRIDGE_ADDRESS
+gridnet setup --check --interface LOCAL_IPV4
+gridnet setup --check --host BRIDGE_ADDRESS
 ```
 
 If several adapters are available, replace `LOCAL_IPV4` with **your computer's IPv4 address** on the bridge Wi-Fi. Setup uses bounded mDNS discovery and checks the selected interface's on-link gateway when available on macOS or Linux. Other platforms use mDNS. If no bridge is found or multiple bridges respond, supply the known **bridge address** with `--host` to skip browsing and gateway detection. A hostname must resolve to one IPv4 address on a directly connected private network.
@@ -207,7 +207,7 @@ An [accepted join](https://docs.net2grid.com/lan-api/wlan/wlan-join) starts an a
 | The address changed | Join the target network on your computer. At the address prompt, type `discover` or enter the bridge address from your router. Discovery suggests an address only for a unique identity match. Confirm the address for one more check. |
 | The join is unverified | Run `gridnet --host ADDRESS wifi status` and check the mode and network name before retrying. If the address now belongs to another device, look up the correct lease before trying again. |
 | Discovery finds several matches or none | Verify the lease in the router. Guest isolation, multicast filtering or a VPN can hide the bridge. Use the manual address prompt on the same LAN. |
-| The bridge returned to access point mode | Check the exact 2.4 GHz network name and password. Connect your computer to the bridge's access point using the setup instructions for your model. Use its local address for `wifi status`, then `wifi connect`. Rejoin the target network on your computer before verifying. |
+| The bridge returned to access point mode | Check the exact 2.4 GHz network name and password. Connect your computer to the bridge's access point using the setup instructions for your model. Run `gridnet setup --check` to confirm AP mode. Check the network name and password before restarting `gridnet setup`. |
 | The bridge is unreachable | Check power, the router's lease list and whether your computer can reach the same LAN. Guest isolation or a VPN can interfere. Try `gridnet --host ADDRESS info` first, then `validate`. After a reboot, allow time for the bridge to reconnect. |
 | The bridge responds but measurements fail | Run `gridnet --host ADDRESS diagnose`. For `authentication_required`, [contact your provider](#troubleshooting-lan-authentication). For `unavailable`, check the meter connection and try again later. |
 

@@ -42,6 +42,7 @@ On 2026-12-17, the installed CLI wheel on macOS with Python 3.14.10 read one SBW
 | `live --phases --count 2` | Live and mocks | Both cycles reported three current aggregate values and L1 power, current and voltage. Tests simulate stale samples, missing values, cancellation and retry delays. |
 | `wifi status` | Live and fixture | Client mode with the expected status fields. No key in the CLI output. |
 | `discover` | Live and mocks | Terminal and JSON discovery found the address on the same LAN. Address changes and ambiguous identities were simulated. |
+| `setup`, `setup --check` | Simulation only | First-time setup and recovery have not been tested on a physical access point. |
 | `wifi scan`, `wifi connect`, `wifi disconnect`, `wifi wps` | Mocks only | No physical scan, network change, pairing, access point recovery or reconnection test. |
 | `diagnose`, `reboot` | Mocks only | No physical internet test or reboot. Firmware-specific ping text and reboot timing remain unknown. |
 

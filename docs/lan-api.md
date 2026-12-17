@@ -42,29 +42,13 @@ On 2026-12-17, the installed CLI wheel on macOS with Python 3.14.10 read one SBW
 | `live --phases --count 2` | Live and mocks | Both cycles reported three current aggregate values and L1 power, current and voltage. Tests simulate stale samples, missing values, cancellation and retry delays. |
 | `wifi status` | Live and fixture | Client mode with the expected status fields. No key in the CLI output. |
 | `discover` | Live and mocks | Terminal and JSON discovery found the address on the same LAN. Address changes and ambiguous identities were simulated. |
-| `setup`, `setup --check`, `--json setup` | [Simulation only](#offline-setup-verification) | No physical AP onboarding, DHCP, AP discovery or provider authorization test. |
+| `setup`, `setup --check` | Simulation only | First-time setup and recovery have not been tested on a physical access point. |
 | `wifi scan`, `wifi connect`, `wifi disconnect`, `wifi wps` | Mocks only | No physical scan, network change, pairing, access point recovery or reconnection test. |
 | `diagnose`, `reboot` | Mocks only | No physical internet test or reboot. Firmware-specific ping text and reboot timing remain unknown. |
 
 No physical CLI tests were performed on SBWF3102 or SBWF4602. The example scripts were tested with sanitized responses for SBWF3102 and SBWF4612. The [test workflow](../.github/workflows/tests.yaml) installs the wheel in separate base and CLI environments on Python 3.13, 3.14 and 3.15. It checks dependency isolation, example and command help, JSON output and exit codes without a bridge.
 
 For another unit, start with the [read commands](../README.md#read-a-selected-bridge). Record the model, firmware, hardware revision, platform and command outcomes. Omit addresses, service names, IDs, serials, network names and raw payloads. Test disruptive operations only with separate authorization and a way to [recover access](../README.md#recover-access).
-
-### Offline setup verification
-
-The [installed-wheel test](../tests/test_setup_offline.py) runs the CLI entry point outside the checkout with Python's isolated mode and only the CLI dependencies. It supplies terminal input, simulates password entry, adapter and gateway data, mDNS and HTTP responses, and blocks outbound socket connections and DNS lookup. The real prompts, device response decoder and verification logic run together. The simulated bridge uses sanitized SBWF4612 3.5.1 identity and meter fixtures. Its AP behavior is synthetic.
-
-| Simulated scenario | Expected result | Exit |
-| --- | --- | --- |
-| No mDNS on either network | Use the AP gateway, then a different address entered manually. Confirm the same identity, client mode and SSID before reading the meter. | 0 |
-| User declines the target | Stop before password entry or join. | 130 |
-| Bridge rejects the request | Report rejection without echoing the response. | 8 |
-| Acknowledgement lost and verification skipped | Leave the connection unverified. | 1 |
-| Bridge back in AP mode | Explain recovery without repeating the join. | 1 |
-
-Each scenario checks that the output omits the generated Wi-Fi password, AP key and original ID. The test allows one scan and at most one join. [Wizard tests](../tests/test_setup_wizard.py) also cover authentication, changed identities, ambiguous discovery, hidden networks and a verified connection without meter access.
-
-The earlier macOS client-mode checks above remain the only hardware evidence. No physical AP test was performed for this workflow on any model or OS. See [first setup](../README.md#set-up-a-new-smartbridge) and [recovery](../README.md#recover-access) for user instructions.
 
 ### Authentication evidence
 
@@ -74,7 +58,7 @@ The [SBWF4602](https://release-notes.net2grid.com/announcements/sbwf4602-release
 
 ## First setup via the SmartBridge access point
 
-The [AP research](https://github.com/klaasnicolaas/python-gridnet/issues/1475) informed the read-only `gridnet setup --check` and the interactive `gridnet setup` wizard. The [LAN guide](https://docs.net2grid.com/integration-guide/lan-api) includes the bridge's own access point (AP) as a way to reach the API. It gives no universal AP address or exemption from authentication. A complete join using GridNet depends on the device allowing the protected operation without a token.
+**Decision for [#1475](https://github.com/klaasnicolaas/python-gridnet/issues/1475), 2026-12-17.** Proceed with address selection and read-only checks for [#1477](https://github.com/klaasnicolaas/python-gridnet/issues/1477). The [LAN guide](https://docs.net2grid.com/integration-guide/lan-api) includes the bridge's own access point (AP) as a way to reach the API. It gives no universal AP address or exemption from authentication. A complete join using GridNet depends on the device allowing the protected operation without a token.
 
 ### Recognize the setup state
 
@@ -89,7 +73,7 @@ The [onboarding guide](https://docs.net2grid.com/integration-guide/device-and-on
 
 The [SBWF4612 3.5.1 firmware notes](https://release-notes.net2grid.com/announcements/net2grid-energyai-firmware-release-notes-sbwf4612) also describe an automatic restart after six hours without a connection despite valid saved credentials. For **SBWF3102 1.6.16**, the available fixtures establish neither LED behavior nor AP support.
 
-A fast blink cannot distinguish first setup from recovery. The wizard rechecks identity and mode before submitting credentials because the bridge may have rejoined its saved network. If already in client mode, setup stops and suggests the existing [Wi-Fi workflow](../README.md#wi-fi).
+Ask whether this is first setup or recovery. A fast blink cannot distinguish the two. Recheck identity and mode before submitting credentials because the bridge may have rejoined its saved network. If already in client mode, stop setup and offer the existing [Wi-Fi workflow](../README.md#wi-fi).
 
 ### Locate the bridge without guessing its address
 

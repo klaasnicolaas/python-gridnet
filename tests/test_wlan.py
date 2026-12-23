@@ -76,7 +76,7 @@ async def test_commands(
 ) -> None:
     """Check join payload and no unsolicited follow-up or disconnect."""
 
-    async def join(request: web.Request) -> web.Response:
+    async def join(request: web.BaseRequest) -> web.Response:
         assert await request.json() == {"ssid": "Example", "key": "test-marker"}
         return web.Response(status=200)
 

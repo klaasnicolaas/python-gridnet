@@ -90,7 +90,7 @@ async def test_body_timeout(
     """Stall only the body after receiving headers and check cleanup."""
     headers_sent = asyncio.Event()
 
-    async def delayed_body(request: web.Request) -> web.StreamResponse:
+    async def delayed_body(request: web.BaseRequest) -> web.StreamResponse:
         response = web.StreamResponse()
         await response.prepare(request)
         headers_sent.set()

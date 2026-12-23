@@ -426,11 +426,11 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aiohttp", specifier = ">=3.0.0" },
+    { name = "aiohttp", specifier = ">=3.10.5" },
     { name = "ifaddr", marker = "extra == 'cli'", specifier = ">=0.2" },
     { name = "rich", marker = "extra == 'cli'", specifier = ">=13" },
     { name = "typer", marker = "extra == 'cli'", specifier = ">=0.29.4" },
-    { name = "yarl", specifier = ">=1.6.0" },
+    { name = "yarl", specifier = ">=1.9.3" },
     { name = "zeroconf", marker = "extra == 'cli'", specifier = ">=0.154.1" },
 ]
 provides-extras = ["cli"]
